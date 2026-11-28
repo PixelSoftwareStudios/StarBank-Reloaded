@@ -107,3 +107,66 @@ and immediate focus plus sensitive-widget event dispatch in the pinned
 [dispatch](https://github.com/GNOME/gtk/blob/11ba24a1f643447d98c09cf71dfe5be305d94733/gtk/gtkwindow.c#L7731-L7753).
 These selected paths do not establish a supported upstream fix or runtime
 behavior in a newer GTK version; those versions were not executed here.
+
+## Process-lifetime X11 display reuse
+
+`chooser-reuse.c` opens a second X11 connection to the same X server once and
+keeps it for the lifetime of the diagnostic process. The second connection has
+its own GDK screen and GTK settings. The fixture disables animations there and
+checks that the default screen keeps animations enabled. Each new Native OPEN
+chooser uses a hidden, unrealized parent on the second screen. The driver sends
+the complete shortcut, waits for GTK to process its release, and checks the
+Location entry before cancelling with Alt+C. It then sends Space to the same
+mapped host on the default screen and requires one click and a processed release.
+
+Reuse the diagnostic image built above from this directory. Each shortcut runs
+in a fresh Xvfb and D-Bus session. Capture stdout and stderr to retain the full
+cycle results.
+
+```sh
+docker run --rm --network none \
+  --mount "type=bind,source=$(pwd),target=/source,readonly" \
+  --entrypoint /bin/sh "$(cat /tmp/starbank-gtk-probe-image.id)" -ceu '
+    ulimit -c 0
+    task=$(mktemp -d /tmp/starbank-gtk-reuse.XXXXXXXX)
+    cc -std=c11 -Wall -Wextra -Wpedantic -Werror /source/chooser-reuse.c \
+      -o "$task/chooser" $(pkg-config --cflags --libs gtk+-3.0)
+    for shortcut in slash ctrl-l; do
+      echo "CASE contract=app-lifetime-reuse shortcut=$shortcut requested=100"
+      xvfb-run -a --server-args="-screen 0 1280x900x24" \
+        dbus-run-session -- python3 /source/driver-reuse.py \
+        "$task/chooser" "$shortcut" "$task" 100
+      echo CASE_PASS
+    done
+  '
+```
+
+The 2026-11-28 native arm64 run in the same GTK 3.24.41 / Xvfb environment
+completed **100/100 Slash cycles and 100/100 Ctrl+L cycles**. Each child
+accepted 101 host keyboard actions, including the initial check, and exited
+normally. Every post-cycle sample showed one secondary connection opened, two
+registered displays, 13 open file descriptors, two GTK top-level windows and
+one visible owned window, the host. Weak reference notifications recorded
+disposal of the native chooser, its GTK window and its hidden parent in every
+cycle. After both children were reaped, neither diagnostic title was present
+on its still-responsive X server. [Selected event transcript](reuse-observations.log)
+
+Earlier explicit-close experiments remain failures. After using the isolated
+chooser, all six per-dialog close attempts reached Location and Cancel and then
+aborted in `gdk_display_close` with a GLib-GObject invalid NULL pointer critical.
+A separate attempt that held screen and settings references through close
+also aborted inside that call. All six attempts that first exercised a host on
+the default connection passed that initial host action and still aborted at
+close. Bare display, settings and hidden-parent controls without a Native
+chooser closed successfully both before the GTK main loop and from its idle
+callback. The reuse fixture leaves connection teardown to process exit and
+never calls `gdk_display_close`.
+
+These are standalone X11 fallback observations. The run did not exercise the
+installed app, the portal backend, Wayland or any file selection. The sampled
+descriptor and window counts cover these two runs. Disposal notifications
+record the disposal stage of GObject teardown.
+They do not prove full finalization or absence of retained GTK caches. RSS
+increased from 87,367,680 to 88,313,856 bytes in the Slash process and from
+87,220,224 to 87,678,976 bytes in the Ctrl+L process. These whole-process
+observations do not establish a leak-free process or the product memory budget.

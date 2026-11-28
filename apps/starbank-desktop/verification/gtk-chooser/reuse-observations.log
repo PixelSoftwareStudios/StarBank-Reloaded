@@ -1,0 +1,45 @@
+# Selected transcript of the standalone arm64 Xvfb run on 2026-11-28.
+# The cycle samples below show the first and last accepted cycle in each child.
+# SHA-256 1835c2b85eac0e85e0a8f134f9ddd4eac48088af71eea15c7b1995661001a4be chooser-reuse.c
+# SHA-256 0a35e37bd66a78fb1972bf7a54d675a52472343dd09c97986fc1b15249965a1f driver-reuse.py
+# SHA-256 676aa7c42b82ceefac001e0bb19dd98951d7826f7ef74b895e54baeb5f7111ae reuse-100.log
+
+CASE contract=app-lifetime-reuse shortcut=slash requested=100
+START contract=app_lifetime_reused_display shortcut=slash cycles=100 gtk=3.24.41
+HOST_ACCEPTED cycle=0 clicks=1 space_press=1 space_release=1 same_host=1
+CONNECTION_READY secondary_open_count=1 display_count=2 default_animations=1 isolated_animations=0 distinct_display_screen_settings=1
+READY_RECENT cycle=1 uri=recent:/// mapped=1 parent_null=0 modal=0 isolated_settings=1 default_animations=1 isolated_animations=0
+OBSERVED_AFTER_RELEASE cycle=1 entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1 control_releases=0
+RESPONSE cycle=1 count=1 id=-6
+HOST_ACCEPTED cycle=1 clicks=1 space_press=1 space_release=1 same_host=1
+CYCLE_COMPLETE cycle=1 fd_count=13 rss_bytes=87367680 vm_bytes=961835008 public_toplevels=2 visible_toplevels=1 owned_toplevels=1 native_disposed=1 chooser_disposed=1 proxy_disposed=1 secondary_open_count=1 display_count=2 default_animations=1 isolated_animations=0
+READY_RECENT cycle=100 uri=recent:/// mapped=1 parent_null=0 modal=0 isolated_settings=1 default_animations=1 isolated_animations=0
+OBSERVED_AFTER_RELEASE cycle=100 entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1 control_releases=0
+RESPONSE cycle=100 count=1 id=-6
+HOST_ACCEPTED cycle=100 clicks=1 space_press=1 space_release=1 same_host=1
+CYCLE_COMPLETE cycle=100 fd_count=13 rss_bytes=88313856 vm_bytes=1113321472 public_toplevels=2 visible_toplevels=1 owned_toplevels=1 native_disposed=1 chooser_disposed=1 proxy_disposed=1 secondary_open_count=1 display_count=2 default_animations=1 isolated_animations=0
+END reason=all_cycles_complete cycles_completed=100 requested=100 failed=0
+PROCESS_LIFETIME_END secondary_open_count=1 explicit_close=0
+DIAGNOSTIC_COMPLETE cycles=100 child_reaped=1 owned_windows_absent=1 connection_lifetime=process
+NATIVE_EXIT cycle=100 phase=complete returncode=0
+CASE_PASS
+
+CASE contract=app-lifetime-reuse shortcut=ctrl-l requested=100
+START contract=app_lifetime_reused_display shortcut=ctrl-l cycles=100 gtk=3.24.41
+HOST_ACCEPTED cycle=0 clicks=1 space_press=1 space_release=1 same_host=1
+CONNECTION_READY secondary_open_count=1 display_count=2 default_animations=1 isolated_animations=0 distinct_display_screen_settings=1
+READY_RECENT cycle=1 uri=recent:/// mapped=1 parent_null=0 modal=0 isolated_settings=1 default_animations=1 isolated_animations=0
+OBSERVED_AFTER_RELEASE cycle=1 entry_focused=1 mapped=1 editable=1 text_kind=empty key_presses=1 key_releases=1 control_releases=1
+RESPONSE cycle=1 count=1 id=-6
+HOST_ACCEPTED cycle=1 clicks=1 space_press=1 space_release=1 same_host=1
+CYCLE_COMPLETE cycle=1 fd_count=13 rss_bytes=87220224 vm_bytes=886095872 public_toplevels=2 visible_toplevels=1 owned_toplevels=1 native_disposed=1 chooser_disposed=1 proxy_disposed=1 secondary_open_count=1 display_count=2 default_animations=1 isolated_animations=0
+READY_RECENT cycle=100 uri=recent:/// mapped=1 parent_null=0 modal=0 isolated_settings=1 default_animations=1 isolated_animations=0
+OBSERVED_AFTER_RELEASE cycle=100 entry_focused=1 mapped=1 editable=1 text_kind=empty key_presses=1 key_releases=1 control_releases=1
+RESPONSE cycle=100 count=1 id=-6
+HOST_ACCEPTED cycle=100 clicks=1 space_press=1 space_release=1 same_host=1
+CYCLE_COMPLETE cycle=100 fd_count=13 rss_bytes=87678976 vm_bytes=886476800 public_toplevels=2 visible_toplevels=1 owned_toplevels=1 native_disposed=1 chooser_disposed=1 proxy_disposed=1 secondary_open_count=1 display_count=2 default_animations=1 isolated_animations=0
+END reason=all_cycles_complete cycles_completed=100 requested=100 failed=0
+PROCESS_LIFETIME_END secondary_open_count=1 explicit_close=0
+DIAGNOSTIC_COMPLETE cycles=100 child_reaped=1 owned_windows_absent=1 connection_lifetime=process
+NATIVE_EXIT cycle=100 phase=complete returncode=0
+CASE_PASS
