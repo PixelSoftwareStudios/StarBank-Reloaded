@@ -19,21 +19,33 @@ const copy = "Copy bank XML to clipboard";
 const backups = "Bank Backups…";
 const exportCopy = "Export copy…";
 
+function tableTabOutsideMenu(evaluate, menuSelector) {
+  return evaluate(
+    `const [tabSelector, menuSelector] = arguments;
+    const tab = document.querySelector(tabSelector);
+    const menu = document.querySelector(menuSelector);
+    const bounds = tab?.getClientRects()[0];
+    if (!bounds || !menu || tab.textContent.trim() !== "Table View") return false;
+    const left = Math.max(0, bounds.left);
+    const right = Math.min(innerWidth, bounds.right);
+    const top = Math.max(0, bounds.top);
+    const bottom = Math.min(innerHeight, bounds.bottom);
+    if (left >= right || top >= bottom) return false;
+    const hit = document.elementFromPoint(Math.floor((left + right) / 2), Math.floor((top + bottom) / 2));
+    return tab.contains(hit) && !menu.contains(hit);`,
+    selectedTab,
+    menuSelector,
+  );
+}
+
 export async function verifySaveMenu({
   command,
   waitFor,
   controls,
   assertInputsUnchanged,
 }) {
-  const {
-    click,
-    clickTab,
-    content,
-    evaluate,
-    findControl,
-    hasHistory,
-    tableValue,
-  } = controls;
+  const { clickTab, content, evaluate, findControl, hasHistory, tableValue } =
+    controls;
   const press = (value) =>
     command("/actions", "POST", {
       actions: [
@@ -52,10 +64,12 @@ export async function verifySaveMenu({
       `const active = document.activeElement;
       return {
         trigger: active?.matches(arguments[0]) ?? false,
+        outsideTab: active === document.querySelector(arguments[1]) && active?.textContent.trim() === "Table View",
         name: active?.getAttribute("aria-label") ||
           (active?.matches('button, [role="menuitem"]') ? active.textContent.trim() : active?.tagName),
       };`,
       trigger,
+      selectedTab,
     );
   const menuClosed = () =>
     evaluate(
@@ -163,15 +177,18 @@ export async function verifySaveMenu({
 
   await press(arrowDown);
   await focusedItem(copy);
-  await click(heading, null);
+  await waitFor("an unobstructed Table tab outside the Save menu", () =>
+    tableTabOutsideMenu(evaluate, saveMenu),
+  );
+  await clickTab("Table View");
   await waitFor(
-    "outside pointer dismissal of the native Save menu",
-    menuClosed,
+    "the closed Save menu with outside Table tab focus retained",
+    async () => (await menuClosed()) && (await focusedControl()).outsideTab,
   );
   assert.deepEqual(await editorState(), before);
   await assertInputsUnchanged();
   console.log(
-    "Linux native Save menu: order, keyboard focus, Escape and outside dismissal passed.",
+    "Linux native Save menu: order, keyboard focus, Escape and outside focus passed.",
   );
 }
 
@@ -325,22 +342,7 @@ export async function verifyToolsMenu({
   await press(arrowDown);
   await waitForEnabledItem();
   await waitFor("an unobstructed Table tab outside the Tools menu", () =>
-    evaluate(
-      `const [tabSelector, menuSelector] = arguments;
-      const tab = document.querySelector(tabSelector);
-      const menu = document.querySelector(menuSelector);
-      const bounds = tab?.getClientRects()[0];
-      if (!bounds || !menu || tab.textContent.trim() !== "Table View") return false;
-      const left = Math.max(0, bounds.left);
-      const right = Math.min(innerWidth, bounds.right);
-      const top = Math.max(0, bounds.top);
-      const bottom = Math.min(innerHeight, bounds.bottom);
-      if (left >= right || top >= bottom) return false;
-      const hit = document.elementFromPoint(Math.floor((left + right) / 2), Math.floor((top + bottom) / 2));
-      return tab.contains(hit) && !menu.contains(hit);`,
-      selectedTab,
-      toolsMenu,
-    ),
+    tableTabOutsideMenu(evaluate, toolsMenu),
   );
   await clickTab("Table View");
   await waitFor(
