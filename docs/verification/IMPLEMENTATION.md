@@ -478,6 +478,46 @@ The final selection was Dark/Comfortable/Large. In the tenth fresh process, no b
 
 A separate local keyboard observer at `1cf5242` generated no settings requests for Theme, Density or Text size in headless macOS Chromium 159.0.8154.6 and Firefox 159.0. Plain ArrowDown and committed Space/Arrow/Enter gestures left the controls at their defaults. That observer did not reach a pending-reply condition and establishes no result for queued dropdown input; the native typography proof above uses explicit option clicks.
 
+## Installed Linux Theme keyboard selection and System dark preference
+
+For REQ-UI-09 in WP-13, all thirteen jobs passed at `2d3c495` in
+[run 46193932040](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46193932040).
+Both installed Linux WebView steps retained the original pointer-driven
+Light/System/Dark palette checks, then reset Theme to System and required its
+acknowledged value before keyboard input. The unique enabled Theme select had
+to hold focus, using ordinary Tab traversal if needed. A complete WebDriver `d`
+keypress had to select Dark through native typeahead and produce the same
+computed palette as the pointer-selected Dark. Input release runs even on
+failure; no option-click or injected-change fallback can satisfy this case.
+[x64 job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46193932040/job/141130748609) ·
+[arm64 job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46193932040/job/141130748629)
+
+Both installed Linux WebView steps also passed the new controlled System/dark
+case at `969f7bf` in
+[run 46194432328](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46194432328):
+[x64 job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46194432328/job/141132331400) and
+[arm64 job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46194432328/job/141132331448).
+All thirteen jobs subsequently passed, including resource measurements and package purges. Both installed native jobs reported Wry 0.57.2 and WebKitGTK `2.52.6-0ubuntu0.24.04.2`.
+
+The thirteenth fresh process uses a separate disposable config directory with
+only a GTK settings file requesting `gtk-application-prefer-dark-theme=true`.
+It receives no bank arguments and fresh cache/data directories. Before Settings
+opens, the untouched System/Compact/Normal welcome view must report the actual
+WebKit dark media query. Real Settings selections must confirm that explicit
+Dark matches System's background, Light differs, and returning to System
+restores the original dark background and media preference. Back returns to the
+unopened welcome view with that same palette. The exact GTK settings bytes and
+all earlier synthetic collection bytes are checked before and after the
+sequence and after native close; owned process/session cleanup remains required.
+[Appearance verifier](../../apps/starbank-desktop/verification/linux-appearance.mjs) ·
+[Session and profile lifecycle](../../apps/starbank-desktop/verification/linux-native-webview.mjs)
+
+This qualifies keyboard typeahead on Theme and a static, process-local GTK dark
+preference. It does not qualify every selector key gesture, queued dropdown
+input, a live OS appearance transition, other native platforms, or the remaining
+visual and assistive-technology matrix. No owner desktop settings or product
+animation policy changed. The ordinary GTK chooser timing issue remains open.
+
 ## APFS crash-test failure on the documentation repeat
 
 The docs-only `390a55b` repeat failed the macOS Rust job in [run 46136017740](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46136017740/job/140951377435). `cargo nextest run --workspace --exclude starbank-desktop --locked --no-tests fail` reported `process_death_at_apfs_commit_boundaries_retains_bytes_and_releases_lease` at `native/commit/tests.rs:315`: the staged-artifact assertion observed zero where one was expected. Nextest reported 182 passed, one failed and three skipped, with 125 tests not run after the failure.
