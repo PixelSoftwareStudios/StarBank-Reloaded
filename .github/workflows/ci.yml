@@ -27,8 +27,14 @@ jobs:
           persist-credentials: false
       - run: rustup show
       - run: cargo fmt --all -- --check
-      - name: Check GTK ownership fixture formatting
-        run: rustfmt --check --edition 2021 crates/vendor/verification/rfd/ownership.rs
+      - name: Check authored GTK backport and fixture formatting
+        run: >-
+          rustfmt --check --edition 2021
+          crates/vendor/verification/rfd/ownership.rs
+          crates/vendor/verification/rfd/future.rs
+          crates/vendor/rfd/src/backend/gtk3/gtk_future.rs
+          crates/vendor/rfd/src/backend/gtk3/picker_display.rs
+          crates/vendor/rfd/src/gtk_picker_error.rs
       - run: python3 docs/verification/scripts/validate.py
       - name: Test isolated Linux resource counter bookkeeping
         run: python3 -B apps/starbank-desktop/verification/native-performance/test_linux_cgroup.py
