@@ -73,6 +73,31 @@ This adds a mapping precondition and stage evidence without a fixed delay. The e
 
 All eleven jobs passed at `cc57b12` and its documentation-only repeat `dd9b46f`. On both architectures in both runs, logs confirmed exact Location text before and after key release, including the mapped-entry observation before release, and the complete signed-copy workflow passed. Each run also passed both named GTK filter tests, native tests, resource measurements and owned package cleanup. These are four successful installed signing sessions with the stronger precondition. No product GTK fix or resolution of ordinary keyboard timing is claimed. [First diagnostic run](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46122678514) · [Same-code repeat](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46122889502)
 
+## Standalone ordinary-keyboard diagnostic
+
+The [optional GTK-only fixture](../../apps/starbank-desktop/verification/gtk-chooser/README.md)
+reproduces the same realization critical without the editor, RFD or bank contents.
+It starts from Recent and submits a complete ordinary Slash or Ctrl+L command,
+then requires GTK's processed key release before inspecting Location. Accepted
+attempts also require real cancellation, exactly one response and window absence.
+
+Three local arm64 container experiments on GTK 3.24.41 retained both passes and
+failures. The first baseline rejected Slash and accepted Ctrl+L. The first
+interleaved animation comparison accepted 3/3 default Slash and 0/3 default
+Ctrl+L attempts; the maintained-fixture repeat accepted 2/3 and 0/3 respectively.
+Each comparison accepted all six attempts with animations disabled in the
+isolated chooser process. In the maintained repeat all four rejected children
+reported the realization critical and SIGTRAP, while all eight accepted children
+exited normally. The fixture records the actual animation-setting readbacks,
+native exit codes and reached phases. Its README and selected event transcript
+preserve the environment and scope.
+
+This supports a transition-related hypothesis and demonstrates that a
+reproduction does not require the app's full event-loop lifecycle. It does not
+establish a product fix. GTK settings apply across a screen, and the native
+chooser exposes no supported per-dialog animation control. The desktop app's
+animation behavior is unchanged; the ordinary-keyboard obligation remains open.
+
 ## Malformed context and repair
 
 The `da404e3` fixture enters the nonempty malformed author handle `1-S2-X-9911` with the valid player and bank stem above. Check signature must return exactly `The bank operation was refused. invalid author handle`, with no signature status or output. Both source files and the active dirty edit must remain intact. The fixture then repairs the real author input using Ctrl+A, Backspace and WebDriver text input, confirms the error cleared and the exact valid context returned, and continues through the unsigned check and byte-exact signed-copy assertions.

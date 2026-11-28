@@ -1,0 +1,172 @@
+# Selected diagnostic/event lines from the maintained-fixture run; not an unabridged log.
+CASE iteration=1 mode=default shortcut=slash
+ANIMATION_CONTROL mode=default before=1 after=1
+START gtk=3.24.41 shortcut=slash
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY slash
+KEY_EVENT type=press count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=1 mode=default shortcut=ctrl-l
+ANIMATION_CONTROL mode=default before=1 after=1
+START gtk=3.24.41 shortcut=ctrl-l
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY ctrl+l
+KEY_EVENT type=press count=1
+(chooser:75): Gtk-CRITICAL **: 21:41:36.687: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+NATIVE_EXIT phase=complete_key returncode=-5
+CASE_FAIL status=1
+CASE iteration=1 mode=no-animation shortcut=slash
+ANIMATION_CONTROL mode=no-animation before=1 after=0
+START gtk=3.24.41 shortcut=slash
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY slash
+KEY_EVENT type=press count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=1 mode=no-animation shortcut=ctrl-l
+ANIMATION_CONTROL mode=no-animation before=1 after=0
+START gtk=3.24.41 shortcut=ctrl-l
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY ctrl+l
+KEY_EVENT type=press count=1
+CONTROL_RELEASED count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=empty key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=2 mode=default shortcut=slash
+ANIMATION_CONTROL mode=default before=1 after=1
+START gtk=3.24.41 shortcut=slash
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY slash
+KEY_EVENT type=press count=1
+(chooser:202): Gtk-CRITICAL **: 21:41:37.846: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+NATIVE_EXIT phase=after_release returncode=-5
+CASE_FAIL status=1
+CASE iteration=2 mode=default shortcut=ctrl-l
+ANIMATION_CONTROL mode=default before=1 after=1
+START gtk=3.24.41 shortcut=ctrl-l
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY ctrl+l
+KEY_EVENT type=press count=1
+(chooser:243): Gtk-CRITICAL **: 21:41:38.015: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+NATIVE_EXIT phase=complete_key returncode=-5
+CASE_FAIL status=1
+CASE iteration=2 mode=no-animation shortcut=slash
+ANIMATION_CONTROL mode=no-animation before=1 after=0
+START gtk=3.24.41 shortcut=slash
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY slash
+KEY_EVENT type=press count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=2 mode=no-animation shortcut=ctrl-l
+ANIMATION_CONTROL mode=no-animation before=1 after=0
+START gtk=3.24.41 shortcut=ctrl-l
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY ctrl+l
+KEY_EVENT type=press count=1
+CONTROL_RELEASED count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=empty key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=3 mode=default shortcut=slash
+ANIMATION_CONTROL mode=default before=1 after=1
+START gtk=3.24.41 shortcut=slash
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY slash
+KEY_EVENT type=press count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=3 mode=default shortcut=ctrl-l
+ANIMATION_CONTROL mode=default before=1 after=1
+START gtk=3.24.41 shortcut=ctrl-l
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY ctrl+l
+KEY_EVENT type=press count=1
+(chooser:413): Gtk-CRITICAL **: 21:41:39.601: gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed
+NATIVE_EXIT phase=complete_key returncode=-5
+CASE_FAIL status=1
+CASE iteration=3 mode=no-animation shortcut=slash
+ANIMATION_CONTROL mode=no-animation before=1 after=0
+START gtk=3.24.41 shortcut=slash
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY slash
+KEY_EVENT type=press count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=slash key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
+CASE iteration=3 mode=no-animation shortcut=ctrl-l
+ANIMATION_CONTROL mode=no-animation before=1 after=0
+START gtk=3.24.41 shortcut=ctrl-l
+SHOWN native_open=1 async=1
+READY_RECENT uri=recent:/// mapped=1 parent_null=1 modal=0 initial_entry_focused=0
+DRIVER_SEND_COMPLETE_KEY ctrl+l
+KEY_EVENT type=press count=1
+CONTROL_RELEASED count=1
+KEY_EVENT type=release count=1
+DRIVER_RELEASE_ACK
+OBSERVED_AFTER_RELEASE entry_focused=1 mapped=1 editable=1 text_kind=empty key_presses=1 key_releases=1
+DRIVER_CANCEL alt+c
+RESPONSE count=1 id=-6
+END phase=cancelled_after_observation accepted=1 response_count=1 failed=0
+DIAGNOSTIC_COMPLETE accepted=1 response_count=1 window_absent=1
+NATIVE_EXIT phase=complete returncode=0
+CASE_PASS
