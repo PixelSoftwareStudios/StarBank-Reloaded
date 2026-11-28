@@ -369,7 +369,10 @@ pub(crate) async fn select_inventory_folder(
 	if let Some(path) = inventory.picker_directory()? {
 		dialog = dialog.set_directory(path);
 	}
-	let Some(selection) = dialog.pick_folder().await else {
+	let Some(selection) = crate::native_picker::pick_folder(dialog)
+		.await
+		.map_err(|_| InventoryError::Unavailable)?
+	else {
 		return Ok(None);
 	};
 	let path = selection.path().to_owned();

@@ -86,12 +86,15 @@ pub(crate) async fn open_bank(
 		return Err(CommandError::InvalidControl);
 	}
 	let _dialog = state.dialog()?;
-	let Some(selection) = selection::pick_bank(&window).await else {
+	let picked = selection::pick_bank(&window).await;
+	if !matches!(&picked, Ok(Some(_))) {
 		state
 			.engine
 			.lock()
 			.map_err(|_| CommandError::Unavailable)?
 			.clear_discard();
+	}
+	let Some(selection) = picked.map_err(|_| CommandError::Unavailable)? else {
 		return Ok(None);
 	};
 	let path = selection.path().to_path_buf();

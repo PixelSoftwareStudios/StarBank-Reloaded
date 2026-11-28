@@ -189,7 +189,10 @@ pub(crate) async fn pick_external_bank_to_resign(
 		return Err(CommandError::Unavailable);
 	}
 	let _dialog = engine.dialog()?;
-	let Some(file) = pick_bank(&window).await else {
+	let Some(file) = pick_bank(&window)
+		.await
+		.map_err(|_| CommandError::Unavailable)?
+	else {
 		return Ok(None);
 	};
 	let path = file.path().to_path_buf();
@@ -245,13 +248,15 @@ pub(crate) async fn export_external_signed_bank(
 		let stem = source.path.file_stem().ok_or(CommandError::InvalidPacket)?;
 		format!("{} signed.{BANK_EXTENSION}", stem.to_string_lossy())
 	};
-	let Some(destination) = rfd::AsyncFileDialog::new()
-		.set_parent(&window)
-		.set_title("Save Signed Bank Copy")
-		.set_file_name(&suggested)
-		.add_filter(BANK_FILTER, &[BANK_EXTENSION])
-		.save_file()
-		.await
+	let Some(destination) = crate::native_picker::save_file(
+		rfd::AsyncFileDialog::new()
+			.set_parent(&window)
+			.set_title("Save Signed Bank Copy")
+			.set_file_name(&suggested)
+			.add_filter(BANK_FILTER, &[BANK_EXTENSION]),
+	)
+	.await
+	.map_err(|_| CommandError::Unavailable)?
 	else {
 		return Ok(None);
 	};

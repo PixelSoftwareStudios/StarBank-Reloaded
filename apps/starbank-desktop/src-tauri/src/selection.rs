@@ -25,13 +25,16 @@ pub(crate) enum OpenError {
 	Unreadable,
 }
 
-pub(crate) async fn pick_bank(window: &tauri::WebviewWindow) -> Option<rfd::FileHandle> {
-	rfd::AsyncFileDialog::new()
-		.set_parent(window)
-		.set_title(OPEN_TITLE)
-		.add_filter(BANK_FILTER, BANK_OPEN_EXTENSIONS)
-		.pick_file()
-		.await
+pub(crate) async fn pick_bank(
+	window: &tauri::WebviewWindow,
+) -> Result<Option<rfd::FileHandle>, crate::native_picker::PickerError> {
+	crate::native_picker::pick_file(
+		rfd::AsyncFileDialog::new()
+			.set_parent(window)
+			.set_title(OPEN_TITLE)
+			.add_filter(BANK_FILTER, BANK_OPEN_EXTENSIONS),
+	)
+	.await
 }
 
 pub(crate) fn bank_name(path: &Path) -> Result<String, OpenError> {

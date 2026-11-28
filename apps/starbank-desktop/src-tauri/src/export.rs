@@ -70,13 +70,15 @@ pub(crate) async fn export_bank_copy(
 	}
 
 	let _dialog = state.dialog()?;
-	let Some(destination) = rfd::AsyncFileDialog::new()
-		.set_parent(&window)
-		.set_title("Export bank copy")
-		.set_file_name(file_name_suggestion(&suggested_name))
-		.add_filter(BANK_FILTER, &[BANK_EXTENSION])
-		.save_file()
-		.await
+	let Some(destination) = crate::native_picker::save_file(
+		rfd::AsyncFileDialog::new()
+			.set_parent(&window)
+			.set_title("Export bank copy")
+			.set_file_name(file_name_suggestion(&suggested_name))
+			.add_filter(BANK_FILTER, &[BANK_EXTENSION]),
+	)
+	.await
+	.map_err(|_| CommandError::Unavailable)?
 	else {
 		return Ok(None);
 	};

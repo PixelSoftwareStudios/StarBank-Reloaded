@@ -231,11 +231,13 @@ pub(crate) async fn choose_backup_location(
 		.dialog()
 		.map_err(|_| BackupPreferencesIssue::DialogBusy)?;
 	let app = window.app_handle().clone();
-	let Some(choice) = rfd::AsyncFileDialog::new()
-		.set_title("Choose Managed Backup Folder")
-		.set_parent(&window)
-		.pick_folder()
-		.await
+	let Some(choice) = crate::native_picker::pick_folder(
+		rfd::AsyncFileDialog::new()
+			.set_title("Choose Managed Backup Folder")
+			.set_parent(&window),
+	)
+	.await
+	.map_err(|_| BackupPreferencesIssue::Unavailable)?
 	else {
 		return Ok(None);
 	};

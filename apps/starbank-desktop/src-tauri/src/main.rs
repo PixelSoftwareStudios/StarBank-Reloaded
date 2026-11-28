@@ -15,6 +15,7 @@ mod export;
 mod external_sign;
 mod frame;
 mod inventory;
+mod native_picker;
 mod open_requests;
 mod recovery;
 mod resign;

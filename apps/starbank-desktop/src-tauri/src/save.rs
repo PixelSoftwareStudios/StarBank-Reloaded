@@ -189,13 +189,15 @@ pub(crate) async fn save_bank_as(
 		let (selected, _) = session.selected_for(&target)?;
 		bank_name(&selected.path).map_err(CommandError::File)?
 	};
-	let Some(destination) = rfd::AsyncFileDialog::new()
-		.set_parent(&window)
-		.set_title("Save Bank As")
-		.set_file_name(&suggested)
-		.add_filter(BANK_FILTER, &[BANK_EXTENSION])
-		.save_file()
-		.await
+	let Some(destination) = crate::native_picker::save_file(
+		rfd::AsyncFileDialog::new()
+			.set_parent(&window)
+			.set_title("Save Bank As")
+			.set_file_name(&suggested)
+			.add_filter(BANK_FILTER, &[BANK_EXTENSION]),
+	)
+	.await
+	.map_err(|_| CommandError::Unavailable)?
 	else {
 		return Ok(None);
 	};

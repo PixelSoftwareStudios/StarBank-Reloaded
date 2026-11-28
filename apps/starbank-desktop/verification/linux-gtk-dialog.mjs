@@ -140,30 +140,20 @@ async function submitGtkLocationPath(title, path, assertLocationText, label) {
   stage("focused before the slash shortcut.");
   // The GTK Location popup handler seeds its entry with the leading slash
   // and positions the caret after it.
-  const shortcutErrors = [];
   try {
-    await xdotool(["keydown", "--clearmodifiers", "slash"]);
-    stage("Slash pressed. Checking mapped Location.");
-    await assertLocationText("/");
-    await requireFocus(window);
-    stage("mapped Location confirmed before Slash release.");
-  } catch (error) {
-    shortcutErrors.push(error);
-  } finally {
+    await xdotool(["key", "--clearmodifiers", "slash"]);
+  } catch (shortcutError) {
     try {
-      stage("Releasing Slash.");
       await xdotool(["keyup", "slash"]);
-      stage("Slash released.");
-    } catch (error) {
-      shortcutErrors.push(error);
+    } catch (releaseError) {
+      throw new AggregateError(
+        [shortcutError, releaseError],
+        "GTK Slash input failed, and emergency key release also failed.",
+      );
     }
+    throw shortcutError;
   }
-  if (shortcutErrors.length === 1) throw shortcutErrors[0];
-  if (shortcutErrors.length > 1)
-    throw new AggregateError(
-      shortcutErrors,
-      "GTK Slash press or observation failed, and key release also failed.",
-    );
+  stage("Complete Slash press/release sent before observing Location.");
   await assertLocationText("/");
   await requireFocus(window);
   stage("Slash confirmed. Typing the remaining path.");
