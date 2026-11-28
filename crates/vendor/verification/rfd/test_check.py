@@ -107,6 +107,25 @@ class IntegrityCheckTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result)
             self.assertEqual(result.stdout, "Verified 4 vendored RFD files\n")
 
+    def test_checks_authored_files_without_changing_published_archive(self):
+        name = "src/authored.rs"
+        contents = b"// Authored GTK extension.\n"
+        path = self.source / name
+        path.write_bytes(contents)
+        self.manifest["authored_files"] = {name: sha256(contents)}
+        self.write_manifest()
+        for archive in (False, True):
+            result = self.run_check(archive=archive)
+            self.assertEqual(result.returncode, 0, result)
+            self.assertEqual(result.stdout, "Verified 5 vendored RFD files\n")
+        path.write_bytes(b"changed extension\n")
+        self.assert_rejected(f"SHA-256 mismatch: {name}")
+
+    def test_authored_files_cannot_replace_a_published_member(self):
+        self.manifest["authored_files"] = {self.patch_path: sha256(self.patched)}
+        self.write_manifest()
+        self.assert_rejected(f"authored file must not replace published file: {self.patch_path}")
+
     def test_rejects_changed_unpatched_file(self):
         (self.source / "README.md").write_bytes(b"changed documentation\n")
         self.assert_rejected("SHA-256 mismatch: README.md")

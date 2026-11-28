@@ -3,6 +3,9 @@ mod message_dialog;
 
 mod gtk_future;
 
+#[cfg(target_os = "linux")]
+mod picker_display;
+
 mod utils;
 
 pub(self) trait AsGtkDialog {

@@ -181,3 +181,47 @@ impl AsyncFileSaveDialogImpl for FileDialog {
         Box::pin(future)
     }
 }
+
+#[cfg(target_os = "linux")]
+impl FileDialog {
+	pub(crate) fn pick_file_with_gtk_isolation(
+		self,
+	) -> DialogFutureType<Result<Option<FileHandle>, crate::GtkPickerError>> {
+		isolated_dialog(self, GtkFileDialog::build_pick_file)
+	}
+
+	pub(crate) fn pick_folder_with_gtk_isolation(
+		self,
+	) -> DialogFutureType<Result<Option<FileHandle>, crate::GtkPickerError>> {
+		isolated_dialog(self, GtkFileDialog::build_pick_folder)
+	}
+
+	pub(crate) fn save_file_with_gtk_isolation(
+		self,
+	) -> DialogFutureType<Result<Option<FileHandle>, crate::GtkPickerError>> {
+		isolated_dialog(self, GtkFileDialog::build_save_file)
+	}
+}
+
+#[cfg(target_os = "linux")]
+fn isolated_dialog(
+	options: FileDialog,
+	build: fn(&FileDialog) -> GtkFileDialog,
+) -> DialogFutureType<Result<Option<FileHandle>, crate::GtkPickerError>> {
+	let builder = move || {
+		if options.title.as_deref().is_some_and(|title| title.as_bytes().contains(&b'\0')) {
+			return Err(crate::GtkPickerError::invalid_title());
+		}
+		// Validate GTK owner/context and reserve the picker before any legacy
+		// constructor or option setter touches GTK.
+		let parent = super::picker_display::PickerParent::isolated_x11()?;
+		Ok(build(&options).with_isolated_parent(parent))
+	};
+	Box::pin(GtkDialogFuture::try_new(builder, |dialog, response| {
+		if response == gtk_sys::GTK_RESPONSE_ACCEPT {
+			dialog.get_result().map(FileHandle::wrap)
+		} else {
+			None
+		}
+	}))
+}

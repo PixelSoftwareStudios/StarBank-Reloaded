@@ -45,6 +45,8 @@ gtk3 = [
     "gtk-sys",
     "glib-sys",
     "gobject-sys",
+    "gdk-sys",
+    "gdkx11-sys",
 ]
 wayland = [
     "wayland-backend",
@@ -149,6 +151,14 @@ features = [
     "BlobPropertyBag",
     "Url",
 ]
+
+[target.'cfg(target_os = "linux")'.dependencies.gdk-sys]
+version = "=0.18.2"
+optional = true
+
+[target.'cfg(target_os = "linux")'.dependencies.gdkx11-sys]
+version = "=0.18.2"
+optional = true
 
 [target.'cfg(target_os = "macos")'.dependencies.block2]
 version = "0.6.0"

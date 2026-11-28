@@ -329,3 +329,44 @@ impl AsyncFileDialog {
         AsyncFileSaveDialogImpl::save_file_async(self.file_dialog)
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "gtk3"))]
+impl AsyncFileDialog {
+	/// Opens one file with process-lifetime GTK display isolation on X11.
+	///
+	/// Other GTK backends and an already animation-disabled default display keep
+	/// their existing native path. The isolated connection is reused until process
+	/// termination; only its animations are disabled. No portal policy is changed.
+	/// A cached setup failure remains an error until the process restarts.
+	///
+	/// # Errors
+	/// Returns an error if GTK display isolation cannot initialize or the title
+	/// contains a NUL byte. Cancellation remains `Ok(None)`.
+	pub fn pick_file_with_gtk_isolation(
+		self,
+	) -> impl Future<Output = Result<Option<FileHandle>, crate::GtkPickerError>> {
+		self.file_dialog.pick_file_with_gtk_isolation()
+	}
+
+	/// Opens a folder with the same isolation policy as
+	/// [`Self::pick_file_with_gtk_isolation`].
+	///
+	/// # Errors
+	/// Returns GTK setup or invalid-title errors separately from cancellation.
+	pub fn pick_folder_with_gtk_isolation(
+		self,
+	) -> impl Future<Output = Result<Option<FileHandle>, crate::GtkPickerError>> {
+		self.file_dialog.pick_folder_with_gtk_isolation()
+	}
+
+	/// Opens Save As with the same isolation policy as
+	/// [`Self::pick_file_with_gtk_isolation`].
+	///
+	/// # Errors
+	/// Returns GTK setup or invalid-title errors separately from cancellation.
+	pub fn save_file_with_gtk_isolation(
+		self,
+	) -> impl Future<Output = Result<Option<FileHandle>, crate::GtkPickerError>> {
+		self.file_dialog.save_file_with_gtk_isolation()
+	}
+}

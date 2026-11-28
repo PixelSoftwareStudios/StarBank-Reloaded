@@ -19,10 +19,12 @@ TESTS = (
     "backend::gtk3::gtk_future::tests::gtk_future_setup_error_completes_without_showing_or_connecting_a_dialog",
     "backend::gtk3::gtk_future::tests::gtk_future_response_completes_selection_or_cancellation_after_dialog_drop",
     "backend::gtk3::gtk_future::tests::gtk_future_executor_drop_preserves_owner_thread_dialog",
+    "backend::gtk3::picker_display::tests::cached_failure_is_not_retried",
+    "backend::gtk3::picker_display::tests::initialization_reentry_refuses_without_borrowing_panics",
 )
 # These are the direct externs referenced by RFD's GTK-selected source. Portal
 # dependencies can have distinct build/target units and are deliberately absent.
-REQUIRED = {"gtk_sys", "glib_sys", "gobject_sys", "raw_window_handle"}
+REQUIRED = {"gtk_sys", "glib_sys", "gobject_sys", "gdk_sys", "gdk_x11_sys", "raw_window_handle"}
 
 
 def run(arguments, *, env=None):
@@ -130,7 +132,11 @@ def main():
         listing = run([str(binary), "--list"], env=env)
         discovered = {
             line.removesuffix(": test") for line in listing.splitlines()
-            if ("gtk_ownership_" in line or "gtk_future_" in line) and line.endswith(": test")
+            if line.endswith(": test") and (
+                "gtk_ownership_" in line
+                or "gtk_future_" in line
+                or line.startswith("backend::gtk3::picker_display::tests::")
+            )
         }
         if discovered != set(TESTS):
             raise RuntimeError(f"Ownership test discovery differs: {listing}")

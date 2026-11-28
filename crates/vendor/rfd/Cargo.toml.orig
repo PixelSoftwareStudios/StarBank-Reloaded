@@ -13,7 +13,7 @@ documentation = "https://docs.rs/rfd"
 [features]
 default = ["xdg-portal", "wayland"]
 file-handle-inner = []
-gtk3 = ["gtk-sys", "glib-sys", "gobject-sys"]
+gtk3 = ["gtk-sys", "glib-sys", "gobject-sys", "gdk-sys", "gdkx11-sys"]
 xdg-portal = ["pollster"]
 # Enable wayland support for xdg-portal
 wayland = ["wayland-backend", "wayland-client", "wayland-protocols"]
@@ -88,6 +88,11 @@ wayland-protocols = { version = "0.32", features = [
 gtk-sys = { version = "0.18.0", features = ["v3_24"], optional = true }
 glib-sys = { version = "0.18.0", optional = true }
 gobject-sys = { version = "0.18.0", optional = true }
+
+# Display isolation uses the already-locked GTK/GDK X11 bindings on Linux.
+[target.'cfg(target_os = "linux")'.dependencies]
+gdk-sys = { version = "=0.18.2", optional = true }
+gdkx11-sys = { version = "=0.18.2", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2.69"

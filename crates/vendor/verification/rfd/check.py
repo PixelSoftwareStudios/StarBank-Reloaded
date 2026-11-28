@@ -13,6 +13,9 @@ VERIFICATION = Path(__file__).absolute().parent
 DIR_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 FILE_FLAGS = os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW
 ROOT = Path(".")
+AUTHORED_FILES_FIELD = "authored_files"
+SHA256_HEX_LENGTH = 64
+SHA256_HEX_CHARS = frozenset("0123456789abcdef")
 
 
 @contextmanager
@@ -42,6 +45,22 @@ def open_regular(directory, name):
             yield stream
     finally:
         os.close(descriptor)
+
+
+def reviewed_tree_files(stock, authored):
+    if not isinstance(authored, dict):
+        raise ValueError("authored_files must be a file hash map")
+    if overlap := sorted(set(stock) & set(authored)):
+        raise ValueError(f"authored file must not replace published file: {overlap[0]}")
+    for name, digest in authored.items():
+        if (
+            not isinstance(name, str)
+            or not isinstance(digest, str)
+            or len(digest) != SHA256_HEX_LENGTH
+            or not set(digest) <= SHA256_HEX_CHARS
+        ):
+            raise ValueError("invalid authored file hash entry")
+    return {**stock, **authored}
 
 
 def directories_for(files):
@@ -199,15 +218,16 @@ def main():
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         stock = manifest["files"]
         patches = patches_for(stock, manifest["patches"])
-        directories = directories_for(stock)
+        tree_files = reviewed_tree_files(stock, manifest.get(AUTHORED_FILES_FIELD, {}))
+        directories = directories_for(tree_files)
         if args.original_crate is not None:
             verify_archive(args.original_crate, manifest["archive"], stock, patches)
         with open_directory(args.source) as directory:
-            verify_tree(directory, ROOT, stock, patches, directories)
+            verify_tree(directory, ROOT, tree_files, patches, directories)
     except (KeyError, OSError, TypeError, ValueError, tarfile.TarError) as error:
         parser.exit(1, f"RFD integrity check failed: {error}\n")
 
-    print(f"Verified {len(stock)} vendored RFD files")
+    print(f"Verified {len(tree_files)} vendored RFD files")
 
 
 if __name__ == "__main__":

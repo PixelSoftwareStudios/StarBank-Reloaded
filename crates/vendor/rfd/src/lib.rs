@@ -137,6 +137,11 @@ mod gtk_ownership_tests;
 mod file_handle;
 pub use file_handle::FileHandle;
 
+#[cfg(all(target_os = "linux", feature = "gtk3"))]
+mod gtk_picker_error;
+#[cfg(all(target_os = "linux", feature = "gtk3"))]
+pub use gtk_picker_error::GtkPickerError;
+
 mod file_dialog;
 mod oneshot;
 

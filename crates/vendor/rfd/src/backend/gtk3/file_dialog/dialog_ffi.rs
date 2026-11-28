@@ -1,4 +1,6 @@
 use super::super::AsGtkDialog;
+#[cfg(target_os = "linux")]
+use super::super::picker_display::PickerParent;
 #[cfg(all(test, target_os = "linux"))]
 use crate::gtk_ownership_tests::{glib_sys, gtk_sys};
 use crate::FileDialog;
@@ -21,6 +23,8 @@ pub enum GtkFileChooserAction {
 
 pub struct GtkFileDialog {
     pub ptr: *mut GtkFileChooserNative,
+	#[cfg(target_os = "linux")]
+	isolated_parent: Option<PickerParent>,
 }
 
 impl GtkFileDialog {
@@ -39,8 +43,26 @@ impl GtkFileDialog {
             dialog as _
         };
 
-        Self { ptr }
+        Self {
+            ptr,
+			#[cfg(target_os = "linux")]
+			isolated_parent: None,
+        }
     }
+
+	#[cfg(target_os = "linux")]
+	pub(super) fn with_isolated_parent(mut self, parent: Option<PickerParent>) -> Self {
+		if let Some(parent) = parent {
+			// SAFETY: Both owned objects were constructed on this GTK owner thread.
+			// The parent remains invisible and alive until after Native disposal,
+			// preserving parentless portal requests and isolating the GTK fallback.
+			unsafe {
+				gtk_sys::gtk_native_dialog_set_transient_for(self.ptr.cast(), parent.as_window());
+			}
+			self.isolated_parent = Some(parent);
+		}
+		self
+	}
 
     fn add_filters(&mut self, filters: &[crate::file_dialog::Filter]) {
         for f in filters.iter() {
@@ -288,6 +310,7 @@ fn gtk_ownership_getters() {
     // The fixture supplies getter allocations; the sentinel must not enter GTK Drop.
     let dialog = std::mem::ManuallyDrop::new(GtkFileDialog {
         ptr: ptr::null_mut(),
+		isolated_parent: None,
     });
     crate::gtk_ownership_tests::check_getters(|| dialog.get_result(), || dialog.get_results());
 }
