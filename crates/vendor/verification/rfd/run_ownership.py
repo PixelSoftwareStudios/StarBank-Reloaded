@@ -16,6 +16,9 @@ VENDOR = ROOT / "crates/vendor/rfd"
 TESTS = (
     "backend::gtk3::file_dialog::dialog_ffi::gtk_ownership_getters",
     "backend::gtk3::message_dialog::gtk_ownership_children",
+    "backend::gtk3::gtk_future::tests::gtk_future_setup_error_completes_without_showing_or_connecting_a_dialog",
+    "backend::gtk3::gtk_future::tests::gtk_future_response_completes_selection_or_cancellation_after_dialog_drop",
+    "backend::gtk3::gtk_future::tests::gtk_future_executor_drop_preserves_owner_thread_dialog",
 )
 # These are the direct externs referenced by RFD's GTK-selected source. Portal
 # dependencies can have distinct build/target units and are deliberately absent.
@@ -127,7 +130,7 @@ def main():
         listing = run([str(binary), "--list"], env=env)
         discovered = {
             line.removesuffix(": test") for line in listing.splitlines()
-            if "gtk_ownership_" in line and line.endswith(": test")
+            if ("gtk_ownership_" in line or "gtk_future_" in line) and line.endswith(": test")
         }
         if discovered != set(TESTS):
             raise RuntimeError(f"Ownership test discovery differs: {listing}")
