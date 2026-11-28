@@ -13,6 +13,9 @@ const normal = ["normal", "Normal"];
 const large = ["large", "Large"];
 const rootFontPx = { small: 14, normal: 16, large: 18 };
 const optionLabelRem = 0.8125;
+const tabKey = "\uE004";
+const maxTabSteps = 24;
+const darkTypeaheadKey = "d";
 
 function stage(message) {
   console.log(`Linux native appearance: ${message}`);
@@ -68,6 +71,7 @@ export async function verifyAppearancePreferences({
       if (label !== null) {
         const control = { Theme: theme, Density: density, "Text size": textSize }[label];
         if (!control) return null;
+        if (choice === null) return document.activeElement === control;
         const options = Array.from(control.options)
           .filter((option) => option.value === choice[0] && option.text === choice[1] && !option.matches(":disabled"));
         return options.length === 1 ? options[0] : null;
@@ -111,6 +115,62 @@ export async function verifyAppearancePreferences({
       `the confirmed ${choice[1]} theme and applied color scheme`,
       () => confirmedSettings(choice, compact, normal),
     );
+  }
+  async function selectDarkWithKeyboard() {
+    const press = (value) =>
+      command("/actions", "POST", {
+        actions: [
+          {
+            type: "key",
+            id: "appearance-keyboard",
+            actions: [
+              { type: "keyDown", value },
+              { type: "keyUp", value },
+            ],
+          },
+        ],
+      });
+    const errors = [];
+    let appearance;
+    try {
+      let focused = await readSettings("Theme");
+      for (let step = 0; !focused && step < maxTabSteps; step++) {
+        await press(tabKey);
+        focused = await readSettings("Theme");
+      }
+      assert.equal(
+        focused,
+        true,
+        "Tab never reached the enabled Theme select.",
+      );
+      assert(
+        await confirmedSettings(system, compact, normal),
+        "Theme must be confirmed as System before keyboard selection.",
+      );
+      stage(
+        "Using keyboard typeahead to select Dark on the focused Theme control.",
+      );
+      await press(darkTypeaheadKey);
+      appearance = await waitFor(
+        "Dark selected by keyboard and applied to the shell",
+        () => confirmedSettings(dark, compact, normal),
+      );
+    } catch (error) {
+      errors.push(error);
+    } finally {
+      try {
+        await command("/actions", "DELETE");
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1)
+      throw new AggregateError(
+        errors,
+        "Theme keyboard selection and input release failed.",
+      );
+    return appearance;
   }
   async function welcomeWithAppearance(theme, density, textSize) {
     if (
@@ -158,6 +218,10 @@ export async function verifyAppearancePreferences({
     stage(
       `System matched the ${preferredAppearance.theme} preference reported by WebKit.`,
     );
+    await selectTheme(system);
+    const keyboardDark = await selectDarkWithKeyboard();
+    assert.equal(keyboardDark.background, darkAppearance.background);
+    stage("Keyboard selection applied the same Dark palette.");
 
     stage("Selecting Comfortable on the real Density control.");
     await clickChoice("Density", comfortable);
