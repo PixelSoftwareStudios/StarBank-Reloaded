@@ -18,7 +18,10 @@ import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { verifyAppearancePreferences } from "./linux-appearance.mjs";
+import {
+  verifyAppearancePreferences,
+  verifySystemDarkPreference,
+} from "./linux-appearance.mjs";
 import { verifyClipboardXml } from "./linux-clipboard.mjs";
 import { verifyExternalSigning } from "./linux-external-signing.mjs";
 import {
@@ -1387,6 +1390,38 @@ async function run(
       await assertRecoveredCollectionUnchanged();
     },
     { configHome },
+  );
+  await using darkConfig = await mkdtempDisposable(
+    join(tmpdir(), "starbank-linux-dark-preference-"),
+  );
+  const gtkSettingsDirectory = join(darkConfig.path, "gtk-3.0");
+  const gtkSettingsPath = join(gtkSettingsDirectory, "settings.ini");
+  const gtkSettingsBytes = Buffer.from(
+    "[Settings]\ngtk-application-prefer-dark-theme=true\n",
+    "utf8",
+  );
+  await mkdir(gtkSettingsDirectory);
+  await writeFile(gtkSettingsPath, gtkSettingsBytes, { flag: "wx" });
+  const assertDarkProfileUnchanged = async () => {
+    assert.deepEqual(await readFile(gtkSettingsPath), gtkSettingsBytes);
+    await assertRecoveredCollectionUnchanged();
+  };
+  await withNativeSession(
+    application,
+    "System appearance with an isolated GTK dark preference",
+    [],
+    async (command) => {
+      await verifySystemDarkPreference({
+        command,
+        waitFor,
+        controls: editorControls(command),
+        assertUnchanged: assertDarkProfileUnchanged,
+      });
+      await requestGtkWindowClose(closeSender);
+      await waitForWindowGone("StarBank Reloaded");
+      await assertDarkProfileUnchanged();
+    },
+    { configHome: darkConfig.path },
   );
 }
 

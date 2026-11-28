@@ -21,16 +21,7 @@ function stage(message) {
   console.log(`Linux native appearance: ${message}`);
 }
 
-export async function verifyAppearancePreferences({
-  command,
-  waitFor,
-  controls,
-  selectAppearance,
-  assertUnchanged,
-}) {
-  assert.equal(typeof selectAppearance, "boolean");
-  const { click, clickButton, content, evaluate } = controls;
-
+function appearanceControls(command, waitFor, { content, evaluate }) {
   const readApplied = () =>
     evaluate(`
       const shells = document.querySelectorAll(".starbank-shell");
@@ -181,6 +172,37 @@ export async function verifyAppearancePreferences({
       return null;
     return applied(theme, density, textSize);
   }
+  return {
+    clickChoice,
+    confirmedSettings,
+    selectTheme,
+    selectDarkWithKeyboard,
+    welcomeWithAppearance,
+  };
+}
+
+async function assertPackagedOrigin(command) {
+  const location = new URL(await command("/url"));
+  assert.equal(location.protocol, "tauri:");
+  assert.equal(location.host, "localhost");
+}
+
+export async function verifyAppearancePreferences({
+  command,
+  waitFor,
+  controls,
+  selectAppearance,
+  assertUnchanged,
+}) {
+  assert.equal(typeof selectAppearance, "boolean");
+  const { click, clickButton } = controls;
+  const {
+    clickChoice,
+    confirmedSettings,
+    selectTheme,
+    selectDarkWithKeyboard,
+    welcomeWithAppearance,
+  } = appearanceControls(command, waitFor, controls);
 
   const initialTheme = selectAppearance ? system : dark;
   const initialDensity = selectAppearance ? compact : comfortable;
@@ -189,9 +211,7 @@ export async function verifyAppearancePreferences({
     "the unopened welcome view with the expected applied appearance",
     () => welcomeWithAppearance(initialTheme, initialDensity, initialTextSize),
   );
-  const location = new URL(await command("/url"));
-  assert.equal(location.protocol, "tauri:");
-  assert.equal(location.host, "localhost");
+  await assertPackagedOrigin(command);
   await assertUnchanged();
 
   await click('button[aria-label="Settings"]', null);
@@ -260,5 +280,54 @@ export async function verifyAppearancePreferences({
     selectAppearance
       ? "Dark, Comfortable and Large were selected and applied."
       : "Dark, Comfortable and Large were restored before opening Settings.",
+  );
+}
+
+export async function verifySystemDarkPreference({
+  command,
+  waitFor,
+  controls,
+  assertUnchanged,
+}) {
+  const { click, clickButton } = controls;
+  const { confirmedSettings, selectTheme, welcomeWithAppearance } =
+    appearanceControls(command, waitFor, controls);
+  const darkSystemWelcome = async () => {
+    const appearance = await welcomeWithAppearance(system, compact, normal);
+    return appearance?.prefersDark === true ? appearance : null;
+  };
+
+  const initial = await waitFor(
+    "the unopened System theme welcome with a dark WebKitGTK preference",
+    darkSystemWelcome,
+  );
+  await assertPackagedOrigin(command);
+  await assertUnchanged();
+
+  await click('button[aria-label="Settings"]', null);
+  const selectedSystem = await waitFor("the confirmed System theme", () =>
+    confirmedSettings(system, compact, normal),
+  );
+  assert.equal(selectedSystem.prefersDark, true);
+  assert.equal(selectedSystem.background, initial.background);
+
+  const explicitDark = await selectTheme(dark);
+  assert.equal(explicitDark.background, initial.background);
+  const explicitLight = await selectTheme(light);
+  assert.notEqual(explicitLight.background, initial.background);
+  const restoredSystem = await selectTheme(system);
+  assert.equal(restoredSystem.prefersDark, true);
+  assert.equal(restoredSystem.background, initial.background);
+  await assertUnchanged();
+
+  await clickButton("Back to editor");
+  const welcome = await waitFor(
+    "the System theme welcome after restoring the dark palette",
+    darkSystemWelcome,
+  );
+  assert.equal(welcome.background, initial.background);
+  await assertUnchanged();
+  stage(
+    "System matched the dark GTK preference and restored its palette after Light.",
   );
 }
