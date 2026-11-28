@@ -78,11 +78,11 @@ On 2026-11-28, native arm64 Ubuntu 24.04 in Docker Desktop, GTK 3.24.41
 (`3.24.41-4ubuntu1.3`), GLib `2.80.0-6ubuntu3.10`, Python 3.12.3, Xvfb
 1280×900×24, container UID 0, `GTK_USE_PORTAL=0`, `G_DEBUG=fatal-criticals`:
 
-| Run | Default Slash | Default Ctrl+L | No-animation Slash | No-animation Ctrl+L |
-| --- | --- | --- | --- | --- |
-| Initial baseline, before control arm | 0/1 | 1/1 | Not run | Not run |
-| First animation comparison | 3/3 | 0/3 | 3/3 | 3/3 |
-| Maintained fixture, explicit exit logging | 2/3 | 0/3 | 3/3 | 3/3 |
+| Run                                       | Default Slash | Default Ctrl+L | No-animation Slash | No-animation Ctrl+L |
+| ----------------------------------------- | ------------- | -------------- | ------------------ | ------------------- |
+| Initial baseline, before control arm      | 0/1           | 1/1            | Not run            | Not run             |
+| First animation comparison                | 3/3           | 0/3            | 3/3                | 3/3                 |
+| Maintained fixture, explicit exit logging | 2/3           | 0/3            | 3/3                | 3/3                 |
 
 Counts are accepted actions / attempts. Every rejected default attempt emitted
 `gtk_widget_event: assertion 'WIDGET_REALIZED_FOR_EVENT (widget, event)' failed`.
