@@ -14,10 +14,11 @@ import {
 } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { verifyAccountScopes } from "./linux-account-scope.mjs";
 import {
   verifyAppearancePreferences,
   verifySystemDarkPreference,
@@ -1439,6 +1440,102 @@ async function run(
       await assertDarkProfileUnchanged();
     },
     { configHome: darkConfig.path },
+  );
+  await using accountFixture = await mkdtempDisposable(
+    join(tmpdir(), "starbank-linux-account-scopes-"),
+  );
+  const accountCollectionName = "Scoped collection";
+  const accountCollectionPath = join(
+    accountFixture.path,
+    accountCollectionName,
+  );
+  const accountScopes = [
+    {
+      label: "1-S2-1-101",
+      bankName: "Shared.SC2Bank",
+      metadata: ["1-S2-1-101 · 1-S2-1-201"],
+    },
+    {
+      label: "2-S2-1-102",
+      bankName: "Shared.SC2Bank",
+      metadata: ["2-S2-1-102 · 2-S2-1-202"],
+    },
+    { label: "Account", bankName: "Legacy.SC2Bank", metadata: [] },
+  ];
+  const accountInputs = [
+    [
+      "Accounts/11/1-S2-1-101/Banks/1-S2-1-201/.hidden/Nested/Shared.SC2Bank",
+      bank("011"),
+    ],
+    ["Accounts/22/2-S2-1-102/Banks/2-S2-1-202/Shared.SC2Bank", bank("022")],
+    ["Accounts/33/Banks/Legacy.SC2Bank", bank("033")],
+    ["Accounts/11/1-S2-1-101/Banks/1-S2-1-201/Shared.SC2Bank.bak", bank("999")],
+    ["Notes.txt", Buffer.from("Synthetic scoped collection.\n", "utf8")],
+  ];
+  await mkdir(join(accountCollectionPath, "Empty sibling"), {
+    recursive: true,
+  });
+  for (const [name, bytes] of accountInputs) {
+    const destination = join(accountCollectionPath, name);
+    await mkdir(dirname(destination), { recursive: true });
+    await writeFile(destination, bytes, { flag: "wx" });
+  }
+  const accountRefreshBank = {
+    ...accountScopes[0],
+    bankName: "After refresh.SC2Bank",
+  };
+  const accountRefreshPath = join(
+    accountCollectionPath,
+    "Accounts/11/1-S2-1-101/Banks/1-S2-1-201",
+    accountRefreshBank.bankName,
+  );
+  const accountRefreshBytes = bank("044");
+  let accountRefreshCreated = false;
+  const assertAccountInputsUnchanged = async () => {
+    for (const [name, bytes] of accountInputs)
+      assert.deepEqual(
+        await readFile(join(accountCollectionPath, name)),
+        bytes,
+      );
+    if (accountRefreshCreated)
+      assert.deepEqual(await readFile(accountRefreshPath), accountRefreshBytes);
+    else await assert.rejects(lstat(accountRefreshPath), { code: "ENOENT" });
+    await assertRecoveredCollectionUnchanged();
+  };
+  await withNativeSession(
+    application,
+    "native account-scoped inventory",
+    [],
+    async (command) => {
+      await verifyAccountScopes({
+        command,
+        waitFor,
+        controls: editorControls(command),
+        collectionName: accountCollectionName,
+        collectionPath: accountCollectionPath,
+        scopes: accountScopes,
+        refreshBank: accountRefreshBank,
+        addRefreshBank: async () => {
+          await writeFile(accountRefreshPath, accountRefreshBytes, {
+            flag: "wx",
+          });
+          accountRefreshCreated = true;
+        },
+        chooseCollection: () =>
+          chooseGtkManualCollectionDirectory(accountCollectionPath, (text) =>
+            assertGtkLocation("--gtk-folder-location", text),
+          ),
+        waitForChooserReleased: waitForGtkManualFolderChooserReleased,
+        assertFilesUnchanged: assertAccountInputsUnchanged,
+      });
+      assert(
+        accountRefreshCreated,
+        "The account fixture must exercise an actual Refresh.",
+      );
+      await requestGtkWindowClose(closeSender);
+      await waitForWindowGone("StarBank Reloaded");
+      await assertAccountInputsUnchanged();
+    },
   );
 }
 
