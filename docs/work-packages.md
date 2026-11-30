@@ -147,6 +147,7 @@ Depends on: 05,06,07,10,11.
 - [x] Verify installed Linux Tools menu order, disabled-item skipping, Escape trigger focus and outside dismissal retaining Table tab focus, without activating actions. [Native Tools evidence](verification/IMPLEMENTATION.md#linux-clipboard-text-preservation)
 - [x] Verify exact X11 `UTF8_STRING` and `text/plain;charset=utf-8` clipboard text from an edited UTF-16LE bank with BOM, CRLF and Unicode. [Clipboard evidence](verification/IMPLEMENTATION.md#linux-clipboard-text-preservation)
 - [x] Verify installed Linux x64/ARM64 native traversal to Tools, Settings and Open in Folder, exact keyboard/hover tooltips, viewport placement and dismissal without action activation at `4057109`. [Header evidence](verification/IMPLEMENTATION.md#installed-header-navigation-at-4057109)
+- [x] Verify Chromium-emulated web touch Save-menu placement/outside dismissal and Settings/More navigation retaining exact dirty bank and Raw draft state at 390×640. Native Tools and physical touch remain open. [Touch evidence](verification/IMPLEMENTATION.md#emulated-web-touch-menus)
 - [ ] Complete the installed native platform and assistive technology matrix. Keep writes scoped to qualified storage.
 - [ ] Complete installed native and assistive-technology acceptance for REQ-UI-05, REQ-UI-06, REQ-UI-07 and REQ-UI-08.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).

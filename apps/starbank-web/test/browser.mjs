@@ -18,6 +18,7 @@ import { verifySaveMenu } from "./save-menu.mjs";
 import { verifySimpleDraftRecovery } from "./simple-draft-recovery.mjs";
 import { verifySnapshotRefresh } from "./snapshot-refresh.mjs";
 import { verifyStructureDraftClose } from "./structure-draft-close.mjs";
+import { verifyTouchMenus } from "./touch-menus.mjs";
 import { verifyWindowedTable } from "./windowed-table.mjs";
 
 const playwright = await import(
@@ -578,6 +579,8 @@ async function verify(name) {
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
     await verifyAcceptedOpenRecovery(browser, server.url, bankPicker, viewport);
+    if (name === "chromium")
+      await verifyTouchMenus(browser, server.url, bankPicker);
     const bulkDraftPage = await context.newPage();
     try {
       await bulkDraftPage.setViewportSize(viewport);
