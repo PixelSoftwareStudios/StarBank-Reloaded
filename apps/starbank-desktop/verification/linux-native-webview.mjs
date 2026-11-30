@@ -23,6 +23,10 @@ import {
   verifyAppearancePreferences,
   verifySystemDarkPreference,
 } from "./linux-appearance.mjs";
+import {
+  verifyBackupPreferencesRestart,
+  verifyBackupPreferencesSelection,
+} from "./linux-backup-preferences.mjs";
 import { verifyClipboardXml } from "./linux-clipboard.mjs";
 import { verifyExternalSigning } from "./linux-external-signing.mjs";
 import {
@@ -30,11 +34,13 @@ import {
   cancelGtkDirtyOpen,
   cancelGtkDraftClose,
   cancelGtkExportCopy,
+  cancelGtkManagedBackupFolderSelection,
   cancelGtkManualFolderSelection,
   cancelGtkSaveAsOnClose,
   cancelGtkSaveAsOnOpen,
   chooseGtkExportDestination,
   chooseGtkExternalSigningSource,
+  chooseGtkManagedBackupDirectory,
   chooseGtkManualCollectionDirectory,
   chooseGtkSignedCopyDestination,
   discardGtkDirtyClose,
@@ -46,6 +52,7 @@ import {
   saveGtkDirtyOpenAs,
   waitForGtkExportChooserReleased,
   waitForGtkExternalSourceChooserReleased,
+  waitForGtkManagedBackupChooserReleased,
   waitForGtkManualFolderChooserReleased,
   waitForGtkSaveAsChooserReleased,
   waitForGtkSignedCopyChooserReleased,
@@ -1564,6 +1571,124 @@ async function run(
       await discardGtkDirtyClose();
       await assertInputsUnchanged();
     },
+  );
+  await using backupPreferenceFixture = await mkdtempDisposable(
+    join(tmpdir(), "starbank-linux-backup-preferences-"),
+  );
+  const backupConfigHome = join(backupPreferenceFixture.path, "config");
+  const managedBackupPath = join(
+    backupPreferenceFixture.path,
+    "Managed backups",
+  );
+  await mkdir(managedBackupPath);
+  const managedBackupIdentity = await lstat(managedBackupPath, {
+    bigint: true,
+  });
+  // Both native stores use app_config_dir: the private XDG config home plus identifier.
+  const bundleConfigs = await Promise.all(
+    ["tauri.conf.json", "tauri.linux.conf.json"].map(async (name) =>
+      JSON.parse(
+        await readFile(
+          new URL(`../src-tauri/${name}`, import.meta.url),
+          "utf8",
+        ),
+      ),
+    ),
+  );
+  const identifier = bundleConfigs[0].identifier;
+  assert.match(identifier, /^[A-Za-z0-9][A-Za-z0-9.-]+$/);
+  for (const config of bundleConfigs) {
+    assert(config.identifier === undefined || config.identifier === identifier);
+    for (const key of ["appDirectoriesOverride", "app-directories-override"])
+      assert(
+        !Object.hasOwn(config.app ?? {}, key),
+        "App directory overrides require an updated private fixture.",
+      );
+  }
+  const backupAppConfig = join(backupConfigHome, identifier);
+  const backupPreferencesPath = join(
+    backupAppConfig,
+    "backup-preferences.json",
+  );
+  const backupSettingsPath = join(backupAppConfig, "settings.json");
+  const assertBackupInputsUnchanged = async () => {
+    await assertAccountInputsUnchanged();
+    const current = await lstat(managedBackupPath, { bigint: true });
+    assert(current.isDirectory() && !current.isSymbolicLink());
+    assert.equal(current.dev, managedBackupIdentity.dev);
+    assert.equal(current.ino, managedBackupIdentity.ino);
+    assert.deepEqual(await readdir(managedBackupPath), []);
+  };
+  const backupWelcome = async (controls) =>
+    (await controls.content(".editor-welcome h1")) === "StarBank Reloaded" &&
+    (await controls.content('.editor-welcome p[role="status"]')) ===
+      "No bank open." &&
+    (await controls.content(".document-editor")) === null &&
+    (await controls.content(queue)) === null;
+  const closeBackupSettings = async (controls) => {
+    await controls.clickButton("Back to editor");
+    await waitFor("the unopened backup-preferences welcome view", () =>
+      backupWelcome(controls),
+    );
+    await requestGtkWindowClose(closeSender);
+    await waitForWindowGone("StarBank Reloaded");
+    await assertBackupInputsUnchanged();
+  };
+  let backupPreferenceReceipt;
+  await withNativeSession(
+    application,
+    "managed backup folder and retention preferences",
+    [],
+    async (command) => {
+      const controls = editorControls(command);
+      await waitFor("the fresh backup-preferences welcome view", () =>
+        backupWelcome(controls),
+      );
+      backupPreferenceReceipt = await verifyBackupPreferencesSelection({
+        command,
+        waitFor,
+        controls,
+        managedPath: managedBackupPath,
+        backupPreferencesPath,
+        settingsPath: backupSettingsPath,
+        cancelChooser: cancelGtkManagedBackupFolderSelection,
+        chooseDirectory: () =>
+          chooseGtkManagedBackupDirectory(managedBackupPath, (text) =>
+            assertGtkLocation("--gtk-backup-folder-location", text),
+          ),
+        waitForChooserReleased: waitForGtkManagedBackupChooserReleased,
+        assertFilesUnchanged: assertBackupInputsUnchanged,
+      });
+      await closeBackupSettings(controls);
+    },
+    { configHome: backupConfigHome },
+  );
+  assert(
+    backupPreferenceReceipt,
+    "The first session must return persisted preference evidence.",
+  );
+  await withNativeSession(
+    application,
+    "managed backup preferences after restart",
+    [],
+    async (command) => {
+      const controls = editorControls(command);
+      await waitFor("the restarted backup-preferences welcome view", () =>
+        backupWelcome(controls),
+      );
+      await verifyBackupPreferencesRestart({
+        command,
+        waitFor,
+        controls,
+        managedPath: managedBackupPath,
+        backupPreferencesPath,
+        settingsPath: backupSettingsPath,
+        receipt: backupPreferenceReceipt,
+        assertFilesUnchanged: assertBackupInputsUnchanged,
+      });
+      await closeBackupSettings(controls);
+    },
+    { configHome: backupConfigHome },
   );
 }
 

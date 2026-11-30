@@ -16,6 +16,7 @@ const saveAsTitle = "Save Bank As";
 const externalSourceTitle = "Open Bank";
 const signedCopyTitle = "Save Signed Bank Copy";
 const manualFolderTitle = "Select SC2 Bank Folder";
+const managedBackupFolderTitle = "Choose Managed Backup Folder";
 const dirtyOpenTitle = "Save changes before opening another bank?";
 const dirtyCloseTitle = "Save changes before closing?";
 const draftCloseTitle = "Discard changes and close?";
@@ -105,10 +106,29 @@ export async function chooseGtkExternalSigningSource(
 }
 
 /** Selects an existing synthetic bank directory in the real GTK folder chooser. */
-export async function chooseGtkManualCollectionDirectory(
+export function chooseGtkManualCollectionDirectory(
   directory,
   assertLocationText,
 ) {
+  return chooseGtkDirectory(
+    manualFolderTitle,
+    directory,
+    assertLocationText,
+    "manual folder",
+  );
+}
+
+/** Selects the owned empty backup folder using its distinct native chooser. */
+export function chooseGtkManagedBackupDirectory(directory, assertLocationText) {
+  return chooseGtkDirectory(
+    managedBackupFolderTitle,
+    directory,
+    assertLocationText,
+    "managed backup folder",
+  );
+}
+
+async function chooseGtkDirectory(title, directory, assertLocationText, label) {
   assert(isAbsolute(directory), "The fixture directory must be absolute.");
   assert(
     !/\p{Cc}/u.test(directory),
@@ -122,12 +142,7 @@ export async function chooseGtkManualCollectionDirectory(
   );
   // GTK's inline completion presents a directory with a trailing separator.
   const locationText = directoryPath === "/" ? "/" : `${directoryPath}/`;
-  await submitGtkLocationPath(
-    manualFolderTitle,
-    locationText,
-    assertLocationText,
-    "manual folder",
-  );
+  await submitGtkLocationPath(title, locationText, assertLocationText, label);
 }
 
 async function submitGtkLocationPath(title, path, assertLocationText, label) {
@@ -304,6 +319,10 @@ export function waitForGtkManualFolderChooserReleased() {
   return waitForWindowGone(manualFolderTitle);
 }
 
+export function waitForGtkManagedBackupChooserReleased() {
+  return waitForWindowGone(managedBackupFolderTitle);
+}
+
 async function respondToGtkPrompt(title, ...keys) {
   await focusDialog(title);
   await xdotool(["key", "--clearmodifiers", ...keys]);
@@ -313,6 +332,10 @@ async function respondToGtkPrompt(title, ...keys) {
 /** Cancels the real GTK manual-folder chooser and waits for release. */
 export function cancelGtkManualFolderSelection() {
   return respondToGtkPrompt(manualFolderTitle, "Escape");
+}
+
+export function cancelGtkManagedBackupFolderSelection() {
+  return respondToGtkPrompt(managedBackupFolderTitle, "Escape");
 }
 
 /** Cancels the real GTK dirty-document Open confirmation on the caller's Xvfb display. */

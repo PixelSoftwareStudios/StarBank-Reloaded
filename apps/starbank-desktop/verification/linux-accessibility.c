@@ -37,8 +37,10 @@ static const struct object_reference REGISTRY_ROOT = {
 static const char WINDOW_TITLE[] = "StarBank Reloaded";
 static const char GTK_OPEN_WINDOW_TITLE[] = "Open Bank";
 static const char GTK_FOLDER_WINDOW_TITLE[] = "Select SC2 Bank Folder";
+static const char GTK_BACKUP_FOLDER_WINDOW_TITLE[] = "Choose Managed Backup Folder";
 static const char GTK_OPEN_LOCATION_OPTION[] = "--gtk-open-location";
 static const char GTK_FOLDER_LOCATION_OPTION[] = "--gtk-folder-location";
+static const char GTK_BACKUP_FOLDER_LOCATION_OPTION[] = "--gtk-backup-folder-location";
 static const char GTK_LOCATION_PLACEHOLDER[] = "Location";
 static const char PLACEHOLDER_ATTRIBUTE[] = "placeholder-text";
 static const char ACCESSIBLE_INTERFACE[] = "org.a11y.atspi.Accessible";
@@ -58,6 +60,7 @@ enum probe_mode {
 	WEBVIEW_ENTRY,
 	GTK_OPEN_LOCATION,
 	GTK_FOLDER_LOCATION,
+	GTK_BACKUP_FOLDER_LOCATION,
 };
 
 static const char *gtk_chooser_title(enum probe_mode mode)
@@ -67,6 +70,8 @@ static const char *gtk_chooser_title(enum probe_mode mode)
 		return GTK_OPEN_WINDOW_TITLE;
 	case GTK_FOLDER_LOCATION:
 		return GTK_FOLDER_WINDOW_TITLE;
+	case GTK_BACKUP_FOLDER_LOCATION:
+		return GTK_BACKUP_FOLDER_WINDOW_TITLE;
 	case WEBVIEW_ENTRY:
 		return NULL;
 	}
@@ -568,6 +573,8 @@ int main(int argc, char **argv)
 			mode = GTK_OPEN_LOCATION;
 		else if (strcmp(argv[1], GTK_FOLDER_LOCATION_OPTION) == 0)
 			mode = GTK_FOLDER_LOCATION;
+		else if (strcmp(argv[1], GTK_BACKUP_FOLDER_LOCATION_OPTION) == 0)
+			mode = GTK_BACKUP_FOLDER_LOCATION;
 	}
 	const bool gtk_location = mode != WEBVIEW_ENTRY;
 	if (gtk_location) {
