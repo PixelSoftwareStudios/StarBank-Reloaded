@@ -130,6 +130,14 @@ Local checks passed all 12 payload-verifier tests, Bash and embedded POSIX-shell
 
 At `cb23934`, both ordinary x64/ARM64 jobs and both optimized release jobs passed the actual Debian private-XDG association probe and the following fresh minimal-system dependency check. The hosted probe verified the existing explicit default bytes and exact multi-file arguments using the packaged launcher. All four minimal-container probes verified the MIME file's exact package hash, ownership and purge. The corresponding installed host checks verified ownership and absence of the owned file and symlink after purge. Both optimized Linux resource jobs passed. This does not test installed system-cache trigger timing, application/file-manager delivery or RPM. [Run 46438194942](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46438194942)
 
+## Local optimized macOS app at `ba0170d`
+
+The headless package refresh includes the separate batch-placement capability while keeping Windows activation disabled. Before replacement, the exact previous three-file app, source executable and recorded `9f10299` hashes matched. Node 24.22.3/Vite 8.3.8 and the Rust 1.100.0 offline locked release build passed, using three jobs in 29.53 seconds. The actual compiler receipt records fresh=false, optimization level 3, debug assertions/test profile off and `custom-protocol`, `default`, `desktop` features. Fifty existing RFD dependency warnings remained.
+
+Unsigned app-only bundling with Tauri CLI 2.12.6 and the static macOS ARM64 verifier passed. Source executable hashes before/after bundling and the packaged executable matched: 16,213,008 bytes, SHA-256 `3eabcc786912459e2928784a74251cb96096bea1e629f89c19e6443d414a1e31`. The exact app inventory is three files in three directories, totaling 16,218,290 bytes; the 1,922-byte Info.plist and 3,360-byte icon retain their earlier recorded hashes. The inspected receipt SHA-256 was `e8afb1551f8deddf029271721c4abdc4dd9b06209e5a698d6dc7ffbb3b9b69ac`. After receipt review, the exact eleven inventoried scratch files and their empty directory were removed; the usable app remains in `target/release/bundle/macos/StarBank Reloaded.app`.
+
+The host was macOS 14.7.2 (23H311) arm64, Xcode 16.2 (16C5032a), SDK 15.2 and Python 3.14.0. The executable has only its linker ad-hoc signature: no Team ID, bound Info.plist or sealed resources. No app, Finder, browser, game, installer or DMG was launched during packaging. This is local unsigned package evidence; distribution signing, notarization, installed native UI and hosted macOS 15 qualification remain separate.
+
 ## Remaining release inputs and acceptance
 
 Green headless runs establish their recorded cases. Required release dependencies still include:
