@@ -50,6 +50,17 @@ Map commands read bounded MPQ metadata from explicitly selected local files or f
 
 A command report has `schema_version`, `command` and `result` fields. Precondition and operation errors have `schema_version` and an `error` with a stable machine-readable `code`, a message and available diagnostic or recovery fields. Validation can produce a command report with a nonzero exit status. Check the exit status before consuming an intended result.
 
+The `edit`, `sign` and `export` reports include `result.effect.kind` alongside the byte digests, projected diff and signature status.
+
+| `effect.kind` | Planned effect |
+|---|---|
+| `preview_only` | Prepare the bank without a selected destination. |
+| `create_new` | Create an exclusive copy at `destination`. |
+| `replace_with_adjacent_backup` | Verify an adjacent backup before replacing the observed live bank. `effect.backup_policy` defaults to `automatic` and is `requested` when `--backup` is supplied. |
+| `unchanged` | Skip an in-place write when the prepared bytes match the source. |
+
+Dry-runs return `prepared` in `result.outcome` for each effect and leave the destination, source and backups untouched. An actual write still checks destination availability and storage support.
+
 | Status | Meaning |
 |---|---|
 | 0 | Success, including a prepared dry-run. |

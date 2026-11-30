@@ -52,6 +52,7 @@ fn edit_prepares_and_commits_the_same_exact_copy_without_clobber() {
 	let written = args().output().expect("edit copy");
 	let written = json(&written, 0);
 	assert_eq!(written["result"]["outcome"], "committed_verified");
+	assert_eq!(written["result"]["effect"], preview["result"]["effect"]);
 	assert_eq!(written["result"]["diff"], preview["result"]["diff"]);
 	assert_eq!(fs::read_to_string(&source).expect("read source"), SOURCE);
 	assert_eq!(

@@ -163,6 +163,7 @@ fn signed_fixture_and_write_previews_match_across_native_encodings() {
 			assert_eq!(preview["command"], command);
 			let result = &preview["result"];
 			assert_eq!(result["outcome"], "prepared");
+			assert_eq!(result["effect"], serde_json::json!({"kind": "create_new"}));
 			assert_eq!(result["signature"], "valid");
 			assert_eq!(result["diff"]["before_sha256"], before_sha256);
 			assert_eq!(result["diff"]["after_sha256"], signed_sha256);

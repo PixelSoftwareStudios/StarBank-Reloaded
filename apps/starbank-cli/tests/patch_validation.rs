@@ -1,6 +1,6 @@
 #![cfg(any(target_os = "macos", target_os = "linux", windows))]
 
-use std::fs;
+use std::{collections::BTreeSet, ffi::OsStr, fs};
 
 use serde_json::json as object;
 
@@ -11,6 +11,93 @@ mod patch;
 
 use cli::{Fixture, SOURCE, bank_command, json};
 use patch::{digest, edit_patch};
+
+#[test]
+fn dry_run_reports_the_planned_effect_without_touching_files() {
+	let fixture = Fixture::new();
+	let source = fixture.write("Source.sc2bank", SOURCE);
+	let current_digest = digest(&source);
+	let patch = edit_patch(
+		object!({"op": "set_value", "section": 0, "key": 1, "value": 0, "lexeme": "7"}),
+		&current_digest,
+		&fixture,
+	);
+	let unchanged_patch = fixture.write(
+		"unchanged.json",
+		object!({
+			"schema_version": 1,
+			"expected_sha256": current_digest,
+			"operations": [
+				{"op": "set_value", "section": 0, "key": 1, "value": 0, "lexeme": "00065"}
+			]
+		})
+		.to_string(),
+	);
+	let original_files = [&source, &patch, &unchanged_patch]
+		.map(|path| (path, fs::read(path).expect("read fixture bytes")));
+	let names = original_files
+		.iter()
+		.map(|(path, _)| path.file_name().expect("fixture filename").to_owned())
+		.collect::<BTreeSet<_>>();
+	let in_place = OsStr::new("--in-place");
+	let cases = [
+		(&patch, &[][..], object!({"kind": "preview_only"}), true),
+		(
+			&patch,
+			&[OsStr::new("--output"), source.as_os_str()][..],
+			object!({"kind": "create_new"}),
+			true,
+		),
+		(
+			&patch,
+			&[in_place][..],
+			object!({"kind": "replace_with_adjacent_backup", "backup_policy": "automatic"}),
+			true,
+		),
+		(
+			&patch,
+			&[in_place, OsStr::new("--backup")][..],
+			object!({"kind": "replace_with_adjacent_backup", "backup_policy": "requested"}),
+			true,
+		),
+		(
+			&unchanged_patch,
+			&[in_place][..],
+			object!({"kind": "unchanged"}),
+			false,
+		),
+	];
+	for (patch, target_args, effect, source_changed) in cases {
+		let preview = bank_command("edit", &source)
+			.args(["--dry-run", "--patch"])
+			.arg(patch)
+			.args(target_args)
+			.output()
+			.expect("preview edit");
+		let body = json(&preview, 0);
+		let result = &body["result"];
+		assert_eq!(result["effect"], effect);
+		assert_eq!(result["outcome"], "prepared");
+		assert_eq!(result["signature"], "unsigned");
+		assert_eq!(result["diff"]["source_changed"], source_changed);
+		assert_eq!(result["diff"]["before_sha256"], current_digest);
+		assert!(result["backup"].is_null());
+		assert!(result["recovery"].is_null());
+		for (path, bytes) in &original_files {
+			assert_eq!(
+				&fs::read(path).expect("read unchanged fixture bytes"),
+				bytes
+			);
+		}
+		assert_eq!(
+			fs::read_dir(&fixture.path)
+				.expect("read fixture directory")
+				.map(|entry| entry.expect("read fixture entry").file_name())
+				.collect::<BTreeSet<_>>(),
+			names
+		);
+	}
+}
 
 #[test]
 fn patches_require_the_current_digest_and_known_fields_and_fail_atomically() {

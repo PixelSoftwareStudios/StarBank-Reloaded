@@ -26,10 +26,27 @@ pub(crate) struct Target {
 	dry_run: bool,
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum BackupPreference {
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BackupPreference {
 	Automatic,
 	Requested,
+}
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum EffectPlan<'target> {
+	PreviewOnly,
+	CreateNew {
+		#[serde(skip)] // The report already carries the destination.
+		path: &'target Path,
+	},
+	ReplaceWithAdjacentBackup {
+		#[serde(skip)]
+		path: &'target Path,
+		backup_policy: BackupPreference,
+	},
+	Unchanged,
 }
 
 impl Target {
@@ -52,6 +69,18 @@ impl Target {
 			path: Some(path),
 			overwrite: None,
 			dry_run,
+		}
+	}
+
+	fn effect(&self, source_changed: bool) -> EffectPlan<'_> {
+		match (self.path.as_deref(), self.overwrite) {
+			(None, _) => EffectPlan::PreviewOnly,
+			(Some(_), Some(_)) if !source_changed => EffectPlan::Unchanged,
+			(Some(path), Some(backup_policy)) => EffectPlan::ReplaceWithAdjacentBackup {
+				path,
+				backup_policy,
+			},
+			(Some(path), None) => EffectPlan::CreateNew { path },
 		}
 	}
 }
@@ -118,37 +147,62 @@ pub(crate) fn write(
 	let before = parse(source.bytes(), limits)?;
 	let after = parse(prepared.bytes(), limits)?;
 	let diff = BankDiff::new(&before, &after);
-	let no_overwrite_needed = target.overwrite.is_some() && !diff.source_changed;
+	let effect = target.effect(diff.source_changed);
 	let mut report = WriteReport {
 		destination: target.path.as_deref().map(DisplayPath::new),
 		revision: prepared.revision().to_string(),
 		signature: status,
 		diff,
+		effect,
 		outcome: Outcome::Prepared,
 		requires_signature_confirmation: needs_confirmation,
 		backup: None,
 		recovery: None,
 	};
 
-	let status = if target.dry_run {
-		Status::Success
-	} else if no_overwrite_needed {
-		report.outcome = Outcome::Unchanged;
-		Status::Success
-	} else if needs_confirmation {
-		return Err(Failure::new(
-			Status::Validation,
-			ErrorCode::StaleSignature,
-			"The prepared signature needs verification or explicit --allow-stale-signature.",
-		));
-	} else {
-		publish(
-			&target,
+	let status = match (target.dry_run, effect) {
+		(true, _) => Status::Success,
+		(false, EffectPlan::Unchanged) => {
+			report.outcome = Outcome::Unchanged;
+			Status::Success
+		}
+		(false, _) if needs_confirmation => {
+			return Err(Failure::new(
+				Status::Validation,
+				ErrorCode::StaleSignature,
+				"The prepared signature needs verification or explicit --allow-stale-signature.",
+			));
+		}
+		(false, EffectPlan::PreviewOnly) => {
+			return Err(Failure::new(
+				Status::Usage,
+				ErrorCode::InvalidArguments,
+				"Choose --output, --in-place or --dry-run.",
+			));
+		}
+		(false, EffectPlan::CreateNew { path }) => apply_effect(
+			commit(
+				path,
+				prepared.bytes(),
+				CommitIntent::CreateNew,
+				limits.document_bytes,
+			),
+			&mut report,
+		)?,
+		(
+			false,
+			EffectPlan::ReplaceWithAdjacentBackup {
+				path,
+				backup_policy,
+			},
+		) => publish_replacement(
+			path,
+			backup_policy,
 			prepared.bytes(),
 			source.fingerprint(),
 			limits,
 			&mut report,
-		)?
+		)?,
 	};
 
 	let publication = match report.outcome {
@@ -178,43 +232,31 @@ pub(crate) fn write(
 	Ok(output::finish(delivery, status, publication))
 }
 
-fn publish(
-	target: &Target,
+fn publish_replacement(
+	path: &Path,
+	backup_policy: BackupPreference,
 	bytes: &[u8],
 	expected: &Fingerprint,
 	limits: Limits,
 	report: &mut WriteReport<'_>,
 ) -> Result<Status, Failure> {
-	let path = target.path.as_ref().ok_or_else(|| {
-		Failure::new(
-			Status::Usage,
-			ErrorCode::InvalidArguments,
-			"Choose --output, --in-place or --dry-run.",
-		)
-	})?;
-	if let Some(preference) = target.overwrite {
-		let source = backup_source(path)?;
-		check_replace_scope(path)?;
-		let policy = match preference {
-			BackupPreference::Automatic => {
-				NativeBackupPolicy::FirstInSession(BackupPlacement::Adjacent)
-			}
-			BackupPreference::Requested => NativeBackupPolicy::Explicit,
-		};
-		let effect = backup::catalog(limits)?.overwrite(&source, expected, bytes, policy)?;
-		report.backup = effect
-			.backup
-			.as_ref()
-			.map(|id| id.path().to_string_lossy().into_owned());
-		return apply_effect(effect.commit, report).map_err(|failure| match effect.backup {
-			Some(id) => failure.with_backup_path(id.path()),
-			None => failure,
-		});
-	}
-	apply_effect(
-		commit(path, bytes, CommitIntent::CreateNew, limits.document_bytes),
-		report,
-	)
+	let source = backup_source(path)?;
+	check_replace_scope(path)?;
+	let policy = match backup_policy {
+		BackupPreference::Automatic => {
+			NativeBackupPolicy::FirstInSession(BackupPlacement::Adjacent)
+		}
+		BackupPreference::Requested => NativeBackupPolicy::Explicit,
+	};
+	let effect = backup::catalog(limits)?.overwrite(&source, expected, bytes, policy)?;
+	report.backup = effect
+		.backup
+		.as_ref()
+		.map(|id| id.path().to_string_lossy().into_owned());
+	apply_effect(effect.commit, report).map_err(|failure| match effect.backup {
+		Some(id) => failure.with_backup_path(id.path()),
+		None => failure,
+	})
 }
 
 fn apply_effect(effect: CommitOutcome, report: &mut WriteReport<'_>) -> Result<Status, Failure> {
@@ -241,6 +283,7 @@ struct WriteReport<'source> {
 	revision: String,
 	signature: SignatureState,
 	diff: BankDiff<'source>,
+	effect: EffectPlan<'source>,
 	outcome: Outcome,
 	requires_signature_confirmation: bool,
 	backup: Option<String>,
