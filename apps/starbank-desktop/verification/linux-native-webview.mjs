@@ -50,6 +50,7 @@ import {
   waitForGtkSignedCopyChooserReleased,
   waitForWindowGone,
 } from "./linux-gtk-dialog.mjs";
+import { verifyNativeLayout } from "./linux-layout.mjs";
 import {
   verifyAutomaticInventoryMode,
   verifyManualRootSelection,
@@ -408,6 +409,7 @@ async function verifyEditor(
   command,
   {
     first,
+    firstPath,
     second,
     third,
     assertInputsUnchanged,
@@ -550,6 +552,13 @@ async function verifyEditor(
   await stageGold("1,234");
   assert.equal(await queuedName(second), secondQueued);
   await applyGold();
+  await verifyNativeLayout({
+    command,
+    waitFor,
+    controls: editorControls(command),
+    expectedPath: firstPath,
+    assertInputsUnchanged,
+  });
   await clickTab("Raw View");
   await waitFor("normalized value in the native Raw projection", async () =>
     (await content(xml))?.includes('int="1234"'),
@@ -928,7 +937,7 @@ async function run(
   await using sharedConfig = await mkdtempDisposable(
     join(tmpdir(), "starbank-linux-preferences-"),
   );
-  const first = "First.SC2Bank";
+  const first = "First responsive layout.SC2Bank";
   const second = "Second.SC2Bank";
   const third = "Third.SC2Bank";
   const inputs = [
@@ -946,6 +955,7 @@ async function run(
       const expectedExport = bank("1234");
       await verifyEditor(command, {
         first,
+        firstPath: join(scratch, first),
         second,
         third,
         closeSender,
