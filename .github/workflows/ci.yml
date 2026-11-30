@@ -405,6 +405,13 @@ jobs:
         shell: bash
         run: |
           lifecycle_test='session::tests::native::native_dialog_owner_cleanup_precedes_completion_and_releases_picker_lease'
+          lifecycle_args=(test --locked -p starbank-dialog --features native-gtk --lib
+            "$lifecycle_test" -- --ignored --exact --test-threads=1 --color never)
+          listing="$(cargo "${lifecycle_args[@]}" --list)"
+          if ! grep -Fxq -- "$lifecycle_test: test" <<< "$listing"; then
+            echo 'The exact ignored native GTK lifecycle test was not listed.' >&2
+            exit 1
+          fi
           runner_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
           runner_rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
           dialog_fixture="$(mktemp -d "$RUNNER_TEMP/starbank-dialog.XXXXXXXX")"
@@ -418,13 +425,7 @@ jobs:
             RUSTUP_HOME="$runner_rustup_home" \
             xvfb-run -a dbus-run-session -- env \
               GDK_BACKEND=x11 GTK_USE_PORTAL=0 G_DEBUG=fatal-criticals \
-              cargo test --locked -p starbank-dialog --features native-gtk --lib \
-                "$lifecycle_test" -- --ignored --exact --test-threads=1 --color never \
-            | tee "$dialog_fixture/test.log"
-          if ! grep -Fxq -- "test $lifecycle_test ... ok" "$dialog_fixture/test.log"; then
-            echo 'The exact native GTK lifecycle test did not report a pass.' >&2
-            exit 1
-          fi
+              cargo "${lifecycle_args[@]}"
       - name: Verify case-insensitive GTK bank Open filtering
         if: runner.os == 'Linux'
         timeout-minutes: 5
