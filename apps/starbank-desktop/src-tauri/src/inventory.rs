@@ -363,7 +363,7 @@ pub(crate) async fn select_inventory_folder(
 	progress: Channel<InventoryProgress>,
 ) -> Result<Option<InventorySnapshot>, InventoryError> {
 	let _dialog = engine.dialog().map_err(|_| InventoryError::Busy)?;
-	let mut dialog = rfd::AsyncFileDialog::new()
+	let mut dialog = crate::native_picker::FileDialog::new()
 		.set_parent(&window)
 		.set_title(PICK_FOLDER_TITLE);
 	if let Some(path) = inventory.picker_directory()? {

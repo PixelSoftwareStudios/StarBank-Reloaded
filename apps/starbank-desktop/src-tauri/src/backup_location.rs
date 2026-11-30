@@ -232,7 +232,7 @@ pub(crate) async fn choose_backup_location(
 		.map_err(|_| BackupPreferencesIssue::DialogBusy)?;
 	let app = window.app_handle().clone();
 	let Some(choice) = crate::native_picker::pick_folder(
-		rfd::AsyncFileDialog::new()
+		crate::native_picker::FileDialog::new()
 			.set_title("Choose Managed Backup Folder")
 			.set_parent(&window),
 	)

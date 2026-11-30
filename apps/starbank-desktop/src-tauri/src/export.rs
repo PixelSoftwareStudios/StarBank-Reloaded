@@ -71,7 +71,7 @@ pub(crate) async fn export_bank_copy(
 
 	let _dialog = state.dialog()?;
 	let Some(destination) = crate::native_picker::save_file(
-		rfd::AsyncFileDialog::new()
+		crate::native_picker::FileDialog::new()
 			.set_parent(&window)
 			.set_title("Export bank copy")
 			.set_file_name(file_name_suggestion(&suggested_name))
@@ -132,15 +132,12 @@ pub(crate) fn needs_confirmation(json: &str) -> Result<bool, CommandError> {
 }
 
 async fn confirm_unverified_signature(window: &WebviewWindow) -> bool {
-	rfd::AsyncMessageDialog::new()
-		.set_parent(window)
-		.set_title("Export with an unverified signature?")
-		.set_description("StarCraft II may refuse this copy if the signature is invalid.")
-		.set_level(rfd::MessageLevel::Warning)
-		.set_buttons(rfd::MessageButtons::OkCancel)
-		.show()
-		.await
-		== rfd::MessageDialogResult::Ok
+	crate::native_picker::confirm_warning(
+		window,
+		"Export with an unverified signature?",
+		"StarCraft II may refuse this copy if the signature is invalid.",
+	)
+	.await
 }
 
 pub(crate) fn prepare(app: &AppHandle, control: &str) -> Result<WireReply, CommandError> {

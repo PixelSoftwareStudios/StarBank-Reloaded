@@ -249,7 +249,7 @@ pub(crate) async fn export_external_signed_bank(
 		format!("{} signed.{BANK_EXTENSION}", stem.to_string_lossy())
 	};
 	let Some(destination) = crate::native_picker::save_file(
-		rfd::AsyncFileDialog::new()
+		crate::native_picker::FileDialog::new()
 			.set_parent(&window)
 			.set_title("Save Signed Bank Copy")
 			.set_file_name(&suggested)

@@ -22,6 +22,7 @@ desktop = [
   "dep:serde_json",
   "dep:starbank-backup",
   "dep:starbank-core",
+  "dep:starbank-dialog",
   "dep:starbank-editor",
   "dep:starbank-fs",
   "dep:starbank-instance",
@@ -42,6 +43,7 @@ starbank-fs = { path = "../../../crates/platform/starbank-fs", optional = true }
 starbank-editor = { path = "../../../crates/domain/starbank-editor", optional = true }
 starbank-backup = { path = "../../../crates/domain/starbank-backup", optional = true }
 starbank-core = { workspace = true, optional = true }
+starbank-dialog = { path = "../../../crates/platform/starbank-dialog", optional = true }
 starbank-map-index = { path = "../../../crates/discovery/starbank-map-index", optional = true }
 starbank-paths = { path = "../../../crates/discovery/starbank-paths", optional = true }
 starbank-signature = { path = "../../../crates/domain/starbank-signature", optional = true }
@@ -54,7 +56,8 @@ tempfile = { version = "=3.27.0", optional = true }
 libc = { version = "=0.2.191", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-gtk = { version = "=0.18.2", optional = true }
+gtk = { workspace = true, optional = true }
+starbank-dialog = { path = "../../../crates/platform/starbank-dialog", features = ["native-gtk"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 starbank-instance = { path = "../../../crates/platform/starbank-instance", optional = true }

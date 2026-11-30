@@ -10,7 +10,7 @@ pub(crate) const BANK_EXTENSION: &str = "sc2bank";
 pub(crate) const BANK_FILTER: &str = "StarCraft II bank";
 const OPEN_TITLE: &str = "Open Bank";
 
-// RFD prefixes each Linux extension with `*.` for GTK's case-sensitive shell glob.
+// The native picker prefixes each Linux extension with `*.` for GTK's case-sensitive shell glob.
 #[cfg(target_os = "linux")]
 const BANK_OPEN_EXTENSIONS: &[&str] = &["[sS][cC]2[bB][aA][nN][kK]"];
 #[cfg(not(target_os = "linux"))]
@@ -27,9 +27,9 @@ pub(crate) enum OpenError {
 
 pub(crate) async fn pick_bank(
 	window: &tauri::WebviewWindow,
-) -> Result<Option<rfd::FileHandle>, crate::native_picker::PickerError> {
+) -> Result<Option<crate::native_picker::FileHandle>, crate::native_picker::PickerError> {
 	crate::native_picker::pick_file(
-		rfd::AsyncFileDialog::new()
+		crate::native_picker::FileDialog::new()
 			.set_parent(window)
 			.set_title(OPEN_TITLE)
 			.add_filter(BANK_FILTER, BANK_OPEN_EXTENSIONS),

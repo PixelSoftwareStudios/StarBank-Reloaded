@@ -190,7 +190,7 @@ pub(crate) async fn save_bank_as(
 		bank_name(&selected.path).map_err(CommandError::File)?
 	};
 	let Some(destination) = crate::native_picker::save_file(
-		rfd::AsyncFileDialog::new()
+		crate::native_picker::FileDialog::new()
 			.set_parent(&window)
 			.set_title("Save Bank As")
 			.set_file_name(&suggested)
@@ -451,15 +451,7 @@ pub(crate) fn write_rejected(error: impl std::fmt::Display) -> CommandError {
 }
 
 pub(crate) async fn confirm(window: &WebviewWindow, title: &str, description: &str) -> bool {
-	rfd::AsyncMessageDialog::new()
-		.set_parent(window)
-		.set_title(title)
-		.set_description(description)
-		.set_level(rfd::MessageLevel::Warning)
-		.set_buttons(rfd::MessageButtons::OkCancel)
-		.show()
-		.await
-		== rfd::MessageDialogResult::Ok
+	crate::native_picker::confirm_warning(window, title, description).await
 }
 
 fn reply_control(reply: &WireReply) -> Result<ReplyControl, CommandError> {
