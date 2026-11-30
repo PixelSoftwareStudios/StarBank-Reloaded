@@ -22,6 +22,22 @@ The macOS test harness also launched and terminated a child writer with `SIGKILL
 
 These cases cover observable effects of process termination while the operating system remains running. They do not simulate filesystem system-call failures directly, certify power-loss ordering or provide an automatic rollback decision. The helper test is ignored during ordinary discovery and runs directly as the child process in the qualification case.
 
+### Backup payload and sidecar interruption
+
+On `b486423` plus this fixture, macOS 14.7.2 (23H311) arm64, local APFS and Rust 1.100.0 passed two actual child-process interruption cases. A test-only storage wrapper delegates to the real native adapter and pauses either after verified backup payload publication but before recording its sidecar, or after verified sidecar publication but before returning to the domain operation. Both cuts precede the live-bank commit. The parent requires an exact nonce-bound checkpoint receipt, sends `SIGKILL`, verifies that signal, reaps the child and joins its output reader. [Fixture](../src/backup_storage/tests/process.rs) · [Worker and native delegation](../src/backup_storage/tests/process/worker.rs)
+
+After each kill, the live bank retained its original fingerprint, bytes and custom extended attribute. A fresh verified catalog exposed zero records for the payload-only cut and exactly one verified record for the sidecar cut. A restarted first-in-session overwrite using the same timestamp created sequence 1 rather than overwriting sequence 0, verified the live replacement, preserved its mode/xattr and retained the displaced original bytes. The original backup payload and any published sidecar remained unchanged; another fresh catalog verified all recorded payloads. No pending siblings or fixture-owned temporary directories remained in the successful runs.
+
+```sh
+rustup run 1.100.0 cargo test --offline --locked -p starbank-fs --lib backup_storage::tests::process::process_death_during_backup_publication_preserves_live_bank_and_unique_retry -- --exact --nocapture
+rustup run 1.100.0 cargo test --offline --locked -p starbank-fs -p starbank-backup
+rustup run 1.100.0 cargo clippy --offline --locked -p starbank-fs -p starbank-backup --all-targets -- -D warnings
+rustup run 1.100.0 cargo doc --offline --locked -p starbank-fs -p starbank-backup --no-deps
+rustup run 1.100.0 cargo fmt --all -- --check
+```
+
+The focused test passed in 0.14 seconds. The combined crate run passed 47 tests with four ignored discovery entries: two internal process workers, the dedicated image-based ENOSPC case and a staging worker. Parent tests explicitly invoked their process helpers; the dedicated ENOSPC image case was not rerun in this batch. Clippy, rustdoc, formatting and whitespace checks passed. Independent review checked the cut ordering and child cleanup; normal cleanup failure fails the test, while cleanup during an existing panic reports a diagnostic. These are observed process-interruption and restart results, not unconditional OS cleanup, physical power-loss durability, restore coverage or Windows/Linux overwrite qualification.
+
 ### Native short-write failure
 
 A child-only `RLIMIT_FSIZE` fixture on macOS APFS used an 8 KiB buffer and ignored `SIGXFSZ`. The control write advanced by 1 KiB before the retry returned `EFBIG`. The public adapter returned the same native error while writing the stage for both Create New and Replace Expected. The parent verified the opened fingerprint and bytes, the absence of the new destination, and removal of the partial stages. A subsequent verified create confirmed that the directory lease was available. The fixture uses small disposable files and leaves the host's file-size limits unchanged. [Apple resource limits](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/setrlimit.2.html) [Apple write errors](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man2/write.2.html)

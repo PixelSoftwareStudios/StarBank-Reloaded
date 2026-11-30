@@ -6,6 +6,9 @@ use crate::backup_source;
 
 use super::*;
 
+#[cfg(target_os = "macos")]
+mod process;
+
 #[test]
 fn sidecar_cannot_publish_into_a_replaced_managed_directory() -> Result<(), Box<dyn Error>> {
 	let sandbox = tempfile::tempdir()?;
