@@ -38,7 +38,7 @@ pub fn show_file(
 		for pattern in &filter.patterns {
 			native.add_pattern(pattern);
 		}
-		dialog.add_filter(&native);
+		dialog.add_filter(native);
 	}
 	// Invalid/unrepresentable start folders were historically ignored. A supplied
 	// NUL was already rejected above; do not broaden supported filename encoding.
