@@ -347,9 +347,29 @@ async function admittedPoint(window, viewport, point) {
 }
 
 async function requirePointer(window, translated) {
-  const pointer = parseX11Pointer(
-    await xdotool(["getmouselocation", "--shell"]),
+  const probe = process.env.STARBANK_TEST_X11_POINTER_PROBE;
+  assert(
+    typeof probe === "string" && isAbsolute(probe) && !/\p{Cc}/u.test(probe),
+    "An explicit absolute native pointer probe is required.",
   );
+  const info = await lstat(probe);
+  assert(
+    info.isFile() && !info.isSymbolicLink() && (info.mode & 0o111) !== 0,
+    "The native pointer probe must be a regular non-symlink executable.",
+  );
+  // Unlike xdotool's WM_STATE client lookup, this proves the raw root child
+  // and exact input focus even on our window-manager-free Xvfb display.
+  const { stdout, stderr } = await run(probe, [window], {
+    encoding: "utf8",
+    killSignal: "SIGKILL",
+    maxBuffer: outputLimit,
+    timeout: commandTimeout,
+  });
+  assert.equal(stderr, "");
+  const after = await lstat(probe);
+  for (const field of ["dev", "ino", "size", "mode", "mtimeMs", "ctimeMs"])
+    assert.equal(after[field], info[field], "The pointer probe changed.");
+  const pointer = parseX11Pointer(stdout);
   assert.equal(pointer.x, translated.rootX);
   assert.equal(pointer.y, translated.rootY);
   assert.equal(pointer.screen, translated.screen);
@@ -363,6 +383,8 @@ async function requirePointer(window, translated) {
 /** Move the X11 pointer, refusing scaled/decorated or rebound window coordinates. */
 export async function moveGtkMainWindowPointer(window, viewport, point) {
   const before = await admittedPoint(window, viewport, point);
+  // Prior coordinates only distinguish a no-distance move. They grant no
+  // window authority; requirePointer admits the resulting raw root child.
   const prior = parseX11Pointer(await xdotool(["getmouselocation", "--shell"]));
   await xdotool([
     "mousemove",

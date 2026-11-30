@@ -439,6 +439,9 @@ jobs:
             apps/starbank-desktop/verification/linux-close-window.c \
             -o "$RUNNER_TEMP/starbank-close-window" -lX11
           cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
+            apps/starbank-desktop/verification/linux-native-pointer.c \
+            -o "$RUNNER_TEMP/starbank-native-pointer" -lX11
+          cc -std=c11 -Wall -Wextra -Wpedantic -Werror \
             apps/starbank-desktop/verification/linux-clipboard-read.c \
             -o "$RUNNER_TEMP/starbank-clipboard-read" -lX11
           accessibility_cflags_text=$(pkg-config --cflags atspi-2 gio-2.0)
@@ -451,7 +454,8 @@ jobs:
             "${accessibility_cflags[@]}" "${accessibility_libraries[@]}"
           xvfb-run -a --server-args='-screen 0 1280x900x24' \
             dbus-run-session -- env -u NO_AT_BRIDGE -u AT_SPI_BUS_ADDRESS \
-            -u WEBKIT_A11Y_BUS_ADDRESS -u WAYLAND_DISPLAY bash -euc '
+            -u WEBKIT_A11Y_BUS_ADDRESS -u WAYLAND_DISPLAY \
+            STARBANK_TEST_X11_POINTER_PROBE="$RUNNER_TEMP/starbank-native-pointer" bash -euc '
               timeout --signal=KILL 5s gdbus call --session --dest org.a11y.Bus \
                 --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress >/dev/null
               exec node "$@"
