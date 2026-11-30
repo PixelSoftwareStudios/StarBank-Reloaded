@@ -2,7 +2,7 @@ use std::{fmt, io, path::Path, process::ExitCode};
 
 use sc2bank::{Location, ParseError, ParseErrorKind};
 use serde::Serialize;
-use starbank_editor::EditorError;
+use starbank_editor::{EditorError, LexemeError};
 use starbank_fs::StorageError;
 use starbank_paths::PathError;
 
@@ -72,6 +72,19 @@ impl From<Location> for DiagnosticLocation {
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum EditIssueCode {
+	InvalidInteger,
+	InvalidFixed,
+}
+
+#[derive(Debug, Serialize)]
+struct EditIssue {
+	operation_index: usize,
+	code: EditIssueCode,
+}
+
+#[derive(Debug, Serialize)]
 pub(crate) struct Failure {
 	#[serde(skip)]
 	pub(crate) status: Status,
@@ -79,6 +92,8 @@ pub(crate) struct Failure {
 	pub(crate) message: &'static str,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	pub(crate) location: Option<DiagnosticLocation>,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	edit_issue: Option<EditIssue>,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	backup_path: Option<String>,
 	#[serde(skip_serializing_if = "Option::is_none")]
@@ -92,9 +107,27 @@ impl Failure {
 			code,
 			message,
 			location: None,
+			edit_issue: None,
 			backup_path: None,
 			recovery_path: None,
 		}
+	}
+
+	pub(crate) fn with_numeric_edit_issue(
+		mut self,
+		operation_index: usize,
+		source: LexemeError,
+	) -> Self {
+		let code = match source {
+			LexemeError::InvalidInteger => EditIssueCode::InvalidInteger,
+			LexemeError::InvalidFixed => EditIssueCode::InvalidFixed,
+			_ => return self,
+		};
+		self.edit_issue = Some(EditIssue {
+			operation_index,
+			code,
+		});
+		self
 	}
 
 	pub(crate) fn has_artifact(&self) -> bool {
@@ -170,6 +203,7 @@ impl From<ParseError> for Failure {
 			code,
 			message,
 			location: error.location().map(DiagnosticLocation::from),
+			edit_issue: None,
 			backup_path: None,
 			recovery_path: None,
 		}

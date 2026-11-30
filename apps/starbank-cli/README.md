@@ -110,3 +110,5 @@ The schema also accepts structural operations. Every position refers to the orig
 | `set_value_type` | `section`, `key`, `value`, `kind`, `lexeme` |
 
 The maximum patch size is 1 MiB with at most 4,096 operations. Unknown patch fields, duplicate value edits and stale fingerprints are rejected before a write. A fingerprint mismatch returns exit 5 with `input_changed` even if the newly observed bank bytes no longer parse.
+
+A `set_value` rejected for malformed integer or fixed-decimal input returns exit 3 and `error.code` of `invalid_edit`. The optional `error.edit_issue` includes `operation_index`, the zero-based position in the original `operations` array, and `code` of `invalid_integer` or `invalid_fixed`. This diagnostic applies to both dry-run and write attempts and omits the rejected lexeme.

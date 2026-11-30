@@ -100,6 +100,54 @@ fn dry_run_reports_the_planned_effect_without_touching_files() {
 }
 
 #[test]
+fn numeric_patch_errors_report_the_original_operation_without_effects() {
+	let fixture = Fixture::new();
+	let source = fixture.write("PrivateSource.sc2bank", SOURCE);
+	let destination = fixture.path.join("PrivateDestination.sc2bank");
+	let current_digest = digest(&source);
+	let rejected = "Private numeric input";
+	for (invalid_key, valid_key, code) in [(0, 1, "invalid_fixed"), (1, 0, "invalid_integer")] {
+		let patch = object!({
+			"schema_version": 1,
+			"expected_sha256": current_digest,
+			"operations": [
+				{"op":"set_value","section":0,"key":valid_key,"value":0,"lexeme":"7"},
+				{"op":"rename_section","section":0,"name":"Private section"},
+				{"op":"set_value","section":0,"key":invalid_key,"value":0,"lexeme":rejected}
+			]
+		});
+		let patch_bytes = serde_json::to_vec(&patch).expect("serialize numeric patch");
+		let patch = fixture.write("PrivatePatch.json", &patch_bytes);
+		for flags in [&[][..], &["--dry-run"][..]] {
+			let output = bank_command("edit", &source)
+				.arg("--patch")
+				.arg(&patch)
+				.arg("--output")
+				.arg(&destination)
+				.args(flags)
+				.output()
+				.expect("run numeric patch");
+			let body = json(&output, 3);
+			assert_eq!(body["error"]["code"], "invalid_edit");
+			assert_eq!(
+				body["error"]["edit_issue"],
+				object!({"operation_index":2,"code":code})
+			);
+			assert!(!String::from_utf8_lossy(&output.stdout).contains("Private"));
+			assert_eq!(fs::read(&source).expect("read source"), SOURCE.as_bytes());
+			assert_eq!(fs::read(&patch).expect("read patch"), patch_bytes);
+			assert!(!destination.exists());
+			assert_eq!(
+				fs::read_dir(&fixture.path)
+					.expect("read fixture directory")
+					.count(),
+				2
+			);
+		}
+	}
+}
+
+#[test]
 fn patches_require_the_current_digest_and_known_fields_and_fail_atomically() {
 	let fixture = Fixture::new();
 	let source = fixture.write("Source.sc2bank", SOURCE);

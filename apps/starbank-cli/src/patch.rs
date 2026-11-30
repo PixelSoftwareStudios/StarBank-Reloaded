@@ -1,8 +1,8 @@
-use std::{collections::BTreeSet, path::Path};
+use std::{collections::BTreeMap, path::Path};
 
 use sc2bank::{Key, Section, ValueKind};
 use serde::Deserialize;
-use starbank_editor::{OccurrenceId, Session, StructureChange, ValueChange};
+use starbank_editor::{EditorError, OccurrenceId, Session, StructureChange, ValueChange};
 
 use crate::{
 	bank::SHA256_BYTES,
@@ -158,23 +158,23 @@ impl Patch {
 			.iter()
 			.map(|operation| operation.resolve(session))
 			.collect::<Result<Vec<_>, _>>()?;
-		let mut touched_values = BTreeSet::new();
+		let mut touched_values = BTreeMap::new();
 		let mut batched_values = Vec::new();
-		for operation in operations {
+		for (operation_index, operation) in operations.into_iter().enumerate() {
 			match operation {
 				ResolvedOp::Value(edit) => {
-					if !touched_values.insert(edit.id) {
+					if touched_values.insert(edit.id, operation_index).is_some() {
 						return Err(invalid("A value occurs more than once in the patch."));
 					}
 					batched_values.push(edit);
 				}
 				ResolvedOp::Structure(change) => {
-					flush_values(session, &mut batched_values)?;
+					flush_values(session, &mut batched_values, &touched_values)?;
 					let _ = session.apply_structure(session.revision(), change)?;
 				}
 			}
 		}
-		flush_values(session, &mut batched_values)
+		flush_values(session, &mut batched_values, &touched_values)
 	}
 }
 
@@ -289,9 +289,22 @@ impl Locator<'_> {
 	}
 }
 
-fn flush_values(session: &mut Session, edits: &mut Vec<ValueChange<'_>>) -> Result<(), Failure> {
+fn flush_values(
+	session: &mut Session,
+	edits: &mut Vec<ValueChange<'_>>,
+	operation_indices: &BTreeMap<OccurrenceId, usize>,
+) -> Result<(), Failure> {
 	if !edits.is_empty() {
-		let _ = session.set_values(session.revision(), edits)?;
+		let _ = session
+			.set_values(session.revision(), edits)
+			.map_err(|error| {
+				if let EditorError::InvalidValue { id, source } = error
+					&& let Some(&operation_index) = operation_indices.get(&id)
+				{
+					return Failure::from(error).with_numeric_edit_issue(operation_index, source);
+				}
+				error.into()
+			})?;
 		edits.clear();
 	}
 	Ok(())
