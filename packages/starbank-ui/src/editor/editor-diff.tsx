@@ -143,13 +143,34 @@ function ChangeRow({
   onRevert?: (target: EngineRevertTarget) => void;
 }) {
   const { change, kind, id } = entry;
+  const revert = onRevert && entry.can_revert && change.kind !== "added" && (
+    <button
+      className={buttonClasses()}
+      type="button"
+      disabled={disabled}
+      aria-label={`Revert ${kind} ${name}`}
+      onClick={() => onRevert({ kind, id })}
+    >
+      Revert
+    </button>
+  );
 
   if (change.kind !== "changed") {
+    const label = (
+      <p className="editor-diff-label font-semibold">
+        {change.kind === "added" ? "Added" : "Removed"} {kind}
+      </p>
+    );
     return (
       <li className="border-t border-line py-[0.4rem] wrap-anywhere">
-        <p className="editor-diff-label font-semibold">
-          {change.kind === "added" ? "Added" : "Removed"} {kind}
-        </p>
+        {revert ? (
+          <div className="editor-diff-row flex items-center justify-between gap-2">
+            {label}
+            {revert}
+          </div>
+        ) : (
+          label
+        )}
         <OccurrenceValue snapshot={change.payload} name={name} />
       </li>
     );
@@ -167,17 +188,7 @@ function ChangeRow({
         <p className="editor-diff-label font-semibold">
           Changed {kind} {name}
         </p>
-        {onRevert && (
-          <button
-            className={buttonClasses()}
-            type="button"
-            disabled={disabled}
-            aria-label={`Revert ${kind} ${name}`}
-            onClick={() => onRevert({ kind, id })}
-          >
-            Revert
-          </button>
-        )}
+        {revert}
       </div>
       {describeSides && (
         <dl className="editor-diff-values grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-[0.15rem]">

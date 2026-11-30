@@ -39,6 +39,7 @@ impl<'a> From<&'a OpeningDiff> for WireDiff<'a> {
 struct WireOccurrenceDiff<'a> {
 	id: String,
 	kind: WireOccurrenceKind,
+	can_revert: bool,
 	change: WireOccurrenceChange<'a>,
 }
 
@@ -55,6 +56,7 @@ impl<'a> From<&'a OccurrenceDiff> for WireOccurrenceDiff<'a> {
 		Self {
 			id: diff.id.to_string(),
 			kind: diff.kind.into(),
+			can_revert: diff.can_revert,
 			change,
 		}
 	}

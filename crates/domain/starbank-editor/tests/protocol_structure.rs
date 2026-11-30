@@ -144,6 +144,7 @@ fn diff_reports_exact_lexemes_and_revert_restores_opening_occurrences() {
 		json!({
 			"id": value_id,
 			"kind": "value",
+			"can_revert": true,
 			"change": {"kind": "changed", "payload": {
 				"before":{"parent":key_id,"name":"Value","value":{"kind":"fixed","text":"2.50"}},
 				"after":{"parent":key_id,"name":"Value","value":{"kind":"fixed","text":"9007199254740993.50"}},
@@ -166,7 +167,7 @@ fn diff_reports_exact_lexemes_and_revert_restores_opening_occurrences() {
 	let added_id = string(&wire.snapshot["sections"][0]["keys"][1]["id"]);
 	assert_eq!(
 		wire.diff()["changes"][1],
-		json!({"id": added_id, "kind": "key", "change": {"kind": "added", "payload": {
+		json!({"id": added_id, "kind": "key", "can_revert": false, "change": {"kind": "added", "payload": {
 			"parent": section_id, "name": "Temporary", "value": null
 		}}})
 	);
@@ -187,18 +188,46 @@ fn diff_reports_exact_lexemes_and_revert_restores_opening_occurrences() {
 	wire.change(json!({"kind": "remove_value", "id": value_id}));
 	assert_eq!(
 		wire.diff()["changes"][2],
-		json!({"id": value_id, "kind": "value", "change": {"kind": "removed", "payload": {
+		json!({"id": value_id, "kind": "value", "can_revert": true, "change": {"kind": "removed", "payload": {
 			"parent": key_id, "name": "Value", "value": {"kind": "fixed", "text": "2.50"}
 		}}})
 	);
-	let key_reverted =
-		wire.request(json!({"kind": "revert", "payload": {"kind": "key", "id": key_id}}));
-	assert_eq!(key_reverted["result"]["kind"], "snapshot", "{key_reverted}");
+	let restored =
+		wire.request(json!({"kind": "revert", "payload": {"kind": "value", "id": value_id}}));
+	assert_eq!(restored["result"]["kind"], "snapshot", "{restored}");
 	assert_eq!(
 		wire.snapshot["sections"][0]["keys"][0]["values"][0]["id"],
 		value_id
 	);
 	assert_eq!(wire.diff(), json!({"source_changed": false, "changes": []}));
+
+	wire.change(json!({"kind": "remove_key", "id": key_id}));
+	let diff = wire.diff();
+	assert_eq!(diff["changes"][1]["id"], key_id);
+	assert_eq!(diff["changes"][1]["change"]["kind"], "removed");
+	assert_eq!(diff["changes"][1]["can_revert"], true);
+	assert_eq!(diff["changes"][2]["id"], value_id);
+	assert_eq!(diff["changes"][2]["change"]["kind"], "removed");
+	assert_eq!(diff["changes"][2]["can_revert"], false);
+	let unavailable =
+		wire.request(json!({"kind": "revert", "payload": {"kind": "value", "id": value_id}}));
+	assert_eq!(
+		unavailable["result"]["payload"]["code"],
+		"revert_unavailable"
+	);
+	let restored =
+		wire.request(json!({"kind": "revert", "payload": {"kind": "key", "id": key_id}}));
+	assert_eq!(restored["result"]["kind"], "snapshot", "{restored}");
+	assert_eq!(wire.snapshot["sections"][0]["keys"][0]["id"], key_id);
+	assert_eq!(
+		wire.snapshot["sections"][0]["keys"][0]["values"][0]["id"],
+		value_id
+	);
+	// The closing anchor preserves existing whitespace outside the reinserted key.
+	let diff = wire.diff();
+	assert_eq!(diff["changes"].as_array().unwrap().len(), 1);
+	assert_eq!(diff["changes"][0]["id"], section_id);
+	assert_eq!(diff["changes"][0]["change"]["kind"], "changed");
 }
 
 #[test]

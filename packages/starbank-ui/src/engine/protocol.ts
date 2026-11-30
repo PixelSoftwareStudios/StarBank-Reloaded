@@ -200,6 +200,7 @@ const diffChange = v.variant("kind", [
 const engineOccurrenceDiff = v.object({
   id: v.string(),
   kind: occurrenceKind,
+  can_revert: v.boolean(),
   change: diffChange,
 });
 

@@ -25,6 +25,10 @@ import {
   presentationSettingKeys,
   verifyPresentationSettings,
 } from "./presentation-settings.mjs";
+import {
+  removedOccurrenceBank,
+  verifyRemovedOccurrenceRevert,
+} from "./removed-occurrence-revert.mjs";
 import { verifySidebarResize } from "./sidebar-resize.mjs";
 import { verifyNativeStructureDraftClose } from "./structure-draft-close.mjs";
 import { verifyVerifiedNeedsReopen } from "./verified-needs-reopen.mjs";
@@ -1875,6 +1879,7 @@ async function verifyRenderer(
     ? createBatchCapabilityReply(batchCapabilityCase)
     : undefined;
   const nativeClipboard = openRecovery === "clipboard_native";
+  const removedRevert = openRecovery === "removed_revert";
   const clipboardMode =
     openRecovery === "clipboard_absent"
       ? "absent"
@@ -1919,7 +1924,9 @@ async function verifyRenderer(
       engine,
       canOverwrite,
       copyCapability,
-      profileImport?.bank ??
+      (removedRevert
+        ? Buffer.from(removedOccurrenceBank)
+        : profileImport?.bank) ??
         (nativeClipboard
           ? nativeClipboardBank
           : clipboardMode
@@ -1934,6 +1941,17 @@ async function verifyRenderer(
       await configureDesktopClipboard(page, clipboardMode ?? "denied");
     await bindRenderer(page, bridge);
     await page.goto(origin);
+    if (removedRevert) {
+      await verifyRemovedOccurrenceRevert(
+        page,
+        () => openBank(page),
+        initialName,
+      );
+      assert.deepEqual(bridge.unexpected, []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(rejected, []);
+      return;
+    }
     if (batchCapabilityCase) {
       await verifyBatchBackupCapability(
         page,
@@ -2111,6 +2129,7 @@ try {
   await verifyRenderer(browser, false, "visibility_filters");
   await verifyRenderer(browser, false, "presentation_settings");
   await verifyRenderer(browser, false, "legacy_profile");
+  await verifyRenderer(browser, false, "removed_revert");
   await verifyRenderer(browser, false, "clipboard_absent");
   await verifyRenderer(browser, false, "clipboard_denied");
   await verifyRenderer(browser, false, "clipboard_native");

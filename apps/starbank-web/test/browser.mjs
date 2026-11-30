@@ -16,6 +16,7 @@ import { verifyNumericCaret } from "./numeric-caret.mjs";
 import { verifyOpenReadFailure } from "./open-read-failure.mjs";
 import { verifyAcceptedOpenRecovery } from "./open-recovery.mjs";
 import { verifyRawSyntaxDiagnostics } from "./raw-syntax-diagnostics.mjs";
+import { verifyRemovedOccurrenceRevertBrowser } from "./removed-occurrence-revert.mjs";
 import { verifySaveMenu } from "./save-menu.mjs";
 import { verifySimpleDraftRecovery } from "./simple-draft-recovery.mjs";
 import { verifySnapshotRefresh } from "./snapshot-refresh.mjs";
@@ -579,6 +580,7 @@ async function verify(name) {
     await verifyDropImport(context, server.url, viewport);
     await verifySnapshotRefresh(browser, server.url, bankPicker, viewport);
     await verifyDiffContext(browser, server.url, bankPicker);
+    await verifyRemovedOccurrenceRevertBrowser(browser, server.url, bankPicker);
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
     await verifyAcceptedOpenRecovery(browser, server.url, bankPicker, viewport);

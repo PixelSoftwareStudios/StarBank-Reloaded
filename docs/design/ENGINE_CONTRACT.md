@@ -26,6 +26,12 @@ The v1 commands `raw`, `opening_raw` and `prepare` carry exact file bytes. `open
 
 Copy XML interprets the prepared file attachment as text using its byte-order mark. Saving and exporting use those bytes directly. A recovery download can re-encode the last accepted raw projection in its reported source encoding.
 
+## Opening diff and targeted revert
+
+Each diff row reports `can_revert`, an engine-owned boolean describing whether its opening occurrence has a justified targeted-revert plan in the current revision. Added occurrences report false. A removed occurrence is available only when its Raw identity origin is unchanged, its enclosing key/section still has a matching identity (or the section uses the unchanged root origin), and a safe native-byte insertion anchor and byte allowance exist. The UI uses this field to offer the existing `revert {kind, id}` command; it does not match names or infer XML insertion rules.
+
+Restoring a deleted value, key or section inserts its exact opening subtree bytes and restores the opening occurrence IDs while retaining unrelated current bytes. Insertion follows surviving original sibling identities, falling back to the current parent's parsed child boundary. Existing surrounding whitespace is retained, so the parent may remain changed even when the restored subtree is exact. Reparse and all format/aggregate limits remain authoritative before one undoable commit. `can_revert` is a projection for its observed revision, not a promise that a later request or an oversized candidate will succeed. Raw replacements invalidate correspondence; reset remains the separate whole-opening-snapshot operation.
+
 ## Acceptance cases
 
 | Concern | Check |
