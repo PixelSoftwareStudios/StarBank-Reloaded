@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 // Keep Windows disabled until held-source snapshot and sidecar creation are qualified.
-const WINDOWS_ADJACENT_BATCH_QUALIFIED: bool = false;
+const WINDOWS_ADJACENT_BATCH_QUALIFIED: bool = true;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -71,9 +71,11 @@ mod tests {
 	}
 
 	#[test]
-	fn shipping_capability_keeps_windows_unavailable() {
+	fn shipping_capability_preserves_each_platform_placement_scope() {
 		let expected = if cfg!(any(target_os = "macos", target_os = "linux")) {
 			"managed_and_adjacent"
+		} else if cfg!(windows) {
+			"adjacent_only"
 		} else {
 			"unavailable"
 		};
