@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 const bankName = "legacy-fixture.SC2Bank";
 const contextRequired = "profile_context_required";
 const authorHandle = "9-S2-1-123";
+const profileReplyTimeout = 10_000;
 const legacyDefinition = new URL(
   "../../../crates/domain/starbank-profiles/tests/fixtures/legacy.yaml",
   import.meta.url,
@@ -126,8 +127,88 @@ export async function verifyDesktopProfileImport(
     identity: { author: authorHandle, bank_name: "legacy-fixture" },
   });
 
-  await button("Clear profile").click();
+  const tabs = page.getByRole("tablist", { name: "Bank views", exact: true });
+  const table = page.getByRole("tab", { name: "Table View", exact: true });
+  const focused = page.locator(":focus");
+  const held = bridge.holdNextProfileClearReply();
+  try {
+    await button("Clear profile").click();
+    let timeout;
+    try {
+      await Promise.race([
+        held.started,
+        new Promise((_, reject) => {
+          timeout = setTimeout(
+            () => reject(new Error("The profile-clear reply was not held.")),
+            profileReplyTimeout,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+    await simple.click();
+    await simple.and(focused).waitFor();
+    assert.equal(await simple.getAttribute("aria-selected"), "true");
+    assert.equal(await tabs.getAttribute("tabindex"), "0");
+    assertUnchangedBank(engine, active, fixture.bank);
+  } finally {
+    held.release();
+  }
   await simple.waitFor({ state: "detached" });
+  await tabs.and(page.locator('[tabindex="0"]')).waitFor();
+  assert.equal(await table.getAttribute("aria-selected"), "true");
+  await page
+    .getByRole("heading", { name: fixture.name, exact: true })
+    .waitFor();
+  const clear = bridge.wireRequests.findLast(
+    ({ command }) => command.kind === "profile_clear",
+  );
+  assert.equal(clear.document_id, active.document_id);
+  assert.equal(clear.expected_revision, active.expected_revision);
+  assertUnchangedBank(engine, active, fixture.bank);
+  const picker = page.locator(".profile-picker");
+  assert.notEqual(await picker.getAttribute("open"), null);
+  const summary = picker.locator(":scope > summary");
+  await summary.click();
+  await summary.and(focused).waitFor();
+  assert.equal(await picker.getAttribute("open"), null);
+  assert.equal(await tabs.getAttribute("tabindex"), "0");
+  await page.keyboard.press("Tab");
+  try {
+    await table.and(focused).waitFor();
+  } catch (cause) {
+    const focus = await page.evaluate(() => {
+      const node = document.activeElement;
+      const list = document.querySelector(
+        '[role="tablist"][aria-label="Bank views"]',
+      );
+      return {
+        tag: node?.tagName,
+        role: node?.getAttribute("role"),
+        name:
+          node?.getAttribute("aria-label") ||
+          node?.textContent.trim().slice(0, 80),
+        listTabIndex: list?.tabIndex,
+        tabs: Array.from(
+          list?.querySelectorAll('[role="tab"]') || [],
+          (tab) => [
+            tab.textContent.trim(),
+            tab.tabIndex,
+            tab.getAttribute("aria-selected"),
+          ],
+        ),
+      };
+    });
+    throw new Error(
+      `The first Tab entry must reach the surviving Table trigger: ${JSON.stringify(focus)}`,
+      { cause },
+    );
+  }
+  assert.equal(await tabs.getAttribute("tabindex"), "0");
+  assert.equal(await page.locator(".editor-dirty-status").count(), 0);
+  assertUnchangedBank(engine, active, fixture.bank);
+  await openProfilePicker();
   await load();
   await author.waitFor();
   await button("Open Bank…").click();

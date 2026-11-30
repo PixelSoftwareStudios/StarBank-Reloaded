@@ -642,6 +642,19 @@ export function BankEditor({
           aria-label="Bank views"
           className="editor-tab-list flex overflow-auto border-b border-line"
           {...(tabbingBackOut ? { tabIndex: -1 } : {})}
+          onMouseDown={(event) => {
+            // Radix has already focused and activated the trigger before bubbling here.
+            // Avoid leaving the group's click-entry flag set after that focus event.
+            if (
+              event.button === 0 &&
+              !event.ctrlKey &&
+              !event.defaultPrevented &&
+              event.target instanceof HTMLButtonElement &&
+              event.target.getAttribute("role") === "tab" &&
+              event.target.ownerDocument.activeElement === event.target
+            )
+              event.preventDefault();
+          }}
           onBlur={(event) => {
             if (
               !(event.relatedTarget instanceof Node) ||

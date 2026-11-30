@@ -218,6 +218,7 @@ function createBridge(
   let closeChoice;
   let heldCloseConfirmation;
   let heldStructureReply;
+  let heldProfileClearReply;
   let failedOpenTarget;
   let failedProjectionRevision;
   const wireRequests = [];
@@ -352,6 +353,10 @@ function createBridge(
             if (request.command.kind === "structure") {
               hold = heldStructureReply;
               heldStructureReply = undefined;
+            }
+            if (request.command.kind === "profile_clear") {
+              hold = heldProfileClearReply;
+              heldProfileClearReply = undefined;
             }
             if (supersedeNextEdit) advanceRevisionBeforeEdit(request);
           },
@@ -615,6 +620,13 @@ function createBridge(
       const start = Promise.withResolvers();
       const reply = Promise.withResolvers();
       heldStructureReply = { start: start.resolve, wait: reply.promise };
+      return { started: start.promise, release: reply.resolve };
+    },
+    holdNextProfileClearReply() {
+      assert.equal(heldProfileClearReply, undefined);
+      const start = Promise.withResolvers();
+      const reply = Promise.withResolvers();
+      heldProfileClearReply = { start: start.resolve, wait: reply.promise };
       return { started: start.promise, release: reply.resolve };
     },
     holdNextWidthWrite() {
