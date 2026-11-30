@@ -102,6 +102,12 @@ The same headless macOS 14 arm64 build sequence passed at `4057109`, incorporati
 
 The source executable before and after bundling and the packaged executable each measured 16,216,912 bytes with SHA-256 `352d7d40d05aa6adeac76df195b07e23be61551d473c503f2de15b723efd1ffe`. The three-file app total remained 16,222,194 bytes; plist and icon hashes were unchanged. The local receipt SHA-256 is `f6a2fad4f5f2f1a1b31063c394235821cf1bd5a85dee734a0f2444ee3a93e151`. This records a reproducible package observation, not a timing budget, warning-free build, distribution signature, notarization or installed-open acceptance. No application, Finder or DMG was launched.
 
+## Local optimized macOS app at `178ed0b`
+
+After the bulk-input fix, the same headless macOS 14 arm64 sequence rebuilt and verified the app at `178ed0b`. The previous executable and exact three-file inventory were checked before replacement. The offline locked Rust 1.100.0 build took 30.26 seconds with three jobs and fifty existing RFD warnings; the fresh compiler artifact retained optimization level 3, debug assertions/test profile off and `custom-protocol`, `default`, `desktop` features. Vite 8.3.8 with Node 24.22.3, unsigned existing-binary bundling with CLI 2.12.6, and the static ARM64 package verifier passed.
+
+The source executable before and after bundling and packaged executable each measured 16,216,912 bytes with SHA-256 `e61ee9ffdb8ae5c4f51d2c032cfe4593c9d11b34e1f2e8ce605befdf2be7af8b`. The exact three-file app total remained 16,222,194 bytes with unchanged plist/icon hashes. Receipt SHA-256: `273c4d2a9a8836535a713101a9bad24355c5f339ff0e755a54cc8a8416905956`. Later touch work changes only verification code and documentation. The retained app contains the bulk-input runtime; no app launch, installation, distribution signing, notarization or publication occurred.
+
 ## Optional Linux file association
 
 For WP-16 / REQ-DIST-01, the Linux package now advertises `application/x-sc2bank` with a case-insensitive `.sc2bank` glob and `Exec=starbank-desktop %F`. Debian and RPM file maps include the single XML definition; RPM packaging remains unqualified. The package contains no MIME default files, generated association caches or maintainer hooks. Existing startup argument handling remains unchanged.
