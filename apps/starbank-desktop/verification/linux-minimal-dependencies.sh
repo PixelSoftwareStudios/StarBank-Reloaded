@@ -63,12 +63,15 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 run_container() {
-  local mode=$1 network=$2
+  local mode=$1 network=$2 apt_profile=stock
+  if [[ ${GITHUB_ACTIONS:-} == true && $architecture == amd64 && $mode == apt-runtime-install ]]; then
+    apt_profile=github-azure-amd64
+  fi
   printf 'Qualifying %s in a fresh %s container.\n' "$mode" "$architecture"
   container_id=$(docker create --interactive --platform "linux/$architecture" \
     --network "$network" \
     --mount "type=bind,source=$package,target=/tmp/starbank.deb,readonly" \
-    --entrypoint /bin/sh "$image" -eu -s -- "$mode" "$version" "$architecture" "$package_hash")
+    --entrypoint /bin/sh "$image" -eu -s -- "$mode" "$version" "$architecture" "$package_hash" "$apt_profile")
   [[ $container_id =~ ^[0-9a-f]{64}$ ]] || fail 'Docker did not return a container ID.'
   docker start --attach --interactive "$container_id" <<'CONTAINER_SH'
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
@@ -77,6 +80,7 @@ mode=$1
 version=$2
 architecture=$3
 package_hash=$4
+apt_profile=$5
 package=/tmp/starbank.deb
 package_name=starbank-reloaded
 binary=/usr/bin/starbank-desktop
@@ -136,6 +140,26 @@ assert_clean_package_database() {
   [ -z "$audit" ] || fail "$audit"
 }
 
+rewrite_azure_uris() {
+  awk '
+    tolower($0) ~ /^uris:/ {
+      if ($0 ~ /^URIs:[[:blank:]]+http:\/\/archive\.ubuntu\.com\/ubuntu\/?[[:blank:]]*$/)
+        archive++
+      else if ($0 ~ /^URIs:[[:blank:]]+http:\/\/security\.ubuntu\.com\/ubuntu\/?[[:blank:]]*$/)
+        security++
+      else
+        invalid = 1
+      sub(/(archive|security)\.ubuntu\.com/, "azure.archive.ubuntu.com")
+      uri = 1
+      print
+      next
+    }
+    uri && /^[[:blank:]]/ { invalid = 1 }
+    { uri = 0; print }
+    END { if (invalid || archive != 1 || security != 1) exit 1 }
+  '
+}
+
 grep -Fxq 'ID=ubuntu' /etc/os-release || fail 'Expected an Ubuntu container.'
 grep -Fxq 'VERSION_ID="24.04"' /etc/os-release || fail 'Expected Ubuntu 24.04.'
 [ "$(dpkg --print-architecture)" = "$architecture" ] || fail 'Wrong container architecture.'
@@ -180,6 +204,21 @@ case $mode in
     assert_payload
     ;;
   apt-runtime-install)
+    case $apt_profile in
+      stock) ;;
+      github-azure-amd64)
+        [ "$architecture" = amd64 ] || fail 'The Azure archive profile requires amd64.'
+        sources=/etc/apt/sources.list.d/ubuntu.sources
+        [ -f "$sources" ] && [ ! -L "$sources" ] || fail 'Expected the Ubuntu deb822 sources file.'
+        rewritten_sources=$(mktemp /tmp/starbank-ubuntu-sources.XXXXXXXX)
+        rewrite_azure_uris < "$sources" > "$rewritten_sources" ||
+          fail 'Unexpected Ubuntu archive and security URI fields.'
+        cat "$rewritten_sources" > "$sources"
+        rm -- "$rewritten_sources"
+        printf '%s\n' 'Using the Ubuntu Azure archive mirror for this amd64 GitHub Actions probe.'
+        ;;
+      *) fail 'Unknown APT archive profile.' ;;
+    esac
     apt-get -o APT::Update::Error-Mode=any update </dev/null
     apt-get install --yes --no-install-recommends "$package" </dev/null
     apt-get check </dev/null
