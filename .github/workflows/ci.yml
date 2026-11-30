@@ -392,6 +392,39 @@ jobs:
         if: runner.os == 'Linux'
         timeout-minutes: 5
         run: python3 -B third_party/verification/rfd/run_ownership.py
+      - name: Check the Linux native dialog crate without a display
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          cargo clippy --locked -p starbank-dialog --features native-gtk --all-targets -- -D warnings
+          env -u DISPLAY -u WAYLAND_DISPLAY \
+            cargo test --locked -p starbank-dialog --features native-gtk --lib
+      - name: Qualify native GTK dialog lifecycle under private Xvfb
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          lifecycle_test='session::tests::native::native_dialog_owner_cleanup_precedes_completion_and_releases_picker_lease'
+          runner_cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+          runner_rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
+          dialog_fixture="$(mktemp -d "$RUNNER_TEMP/starbank-dialog.XXXXXXXX")"
+          trap 'rm -rf -- "$dialog_fixture"' EXIT
+          mkdir -m 0700 -- "$dialog_fixture"/{home,config,cache,data,state,runtime,tmp}
+          env -u WAYLAND_DISPLAY \
+            HOME="$dialog_fixture/home" XDG_CONFIG_HOME="$dialog_fixture/config" \
+            XDG_CACHE_HOME="$dialog_fixture/cache" XDG_DATA_HOME="$dialog_fixture/data" \
+            XDG_STATE_HOME="$dialog_fixture/state" XDG_RUNTIME_DIR="$dialog_fixture/runtime" \
+            TMPDIR="$dialog_fixture/tmp" CARGO_HOME="$runner_cargo_home" \
+            RUSTUP_HOME="$runner_rustup_home" \
+            xvfb-run -a dbus-run-session -- env \
+              GDK_BACKEND=x11 GTK_USE_PORTAL=0 G_DEBUG=fatal-criticals \
+              cargo test --locked -p starbank-dialog --features native-gtk --lib \
+                "$lifecycle_test" -- --ignored --exact --test-threads=1 --color never \
+            | tee "$dialog_fixture/test.log"
+          if ! grep -Fxq -- "test $lifecycle_test ... ok" "$dialog_fixture/test.log"; then
+            echo 'The exact native GTK lifecycle test did not report a pass.' >&2
+            exit 1
+          fi
       - name: Verify case-insensitive GTK bank Open filtering
         if: runner.os == 'Linux'
         timeout-minutes: 5

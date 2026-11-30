@@ -57,6 +57,7 @@ starbank-reloaded/
 │   ├── domain/starbank-profiles/    # declarative game-specific interpretation
 │   ├── domain/starbank-backup/      # verified backup/restore catalog policy
 │   ├── platform/starbank-fs/        # actual filesystem commit/metadata/watch boundary
+│   ├── platform/starbank-dialog/    # GTK owner-thread dialogs and isolated destruction
 │   ├── platform/starbank-instance/  # Windows instance ownership and bounded launch IPC
 │   ├── discovery/starbank-paths/    # root/bank paths, OS integration
 │   ├── discovery/starbank-map-index/ # bounded scanning and metadata association
@@ -70,6 +71,8 @@ starbank-reloaded/
 `sc2bank` should be independently usable, with a small published API; if separate publication is desired, its dependency boundary must stay clean (do not require app-specific runtime). A separately maintained MPQ implementation is outside this product; use existing libraries. Do not create a crate merely to wrap a trivial function. No standalone `*-types` or codec catch-all. `starbank-core` is lowest-level: typed IDs, bounded sizes, common invariant/errors; no UI, async runtime, MPQ, platform or higher-layer dependencies. A distinct `starbank-fs` is justified by external effects and recovery obligations; backup policy depends on a narrow storage trait/adapter, not vice versa. Use dev-only testkit, avoid production cycles.
 
 `starbank-instance` isolates Windows pipe ownership, logon access checks, bounded launch framing and acknowledgement from the editor and filesystem writer. Its codec and transport forbid unsafe code; synchronous native security calls stay in one audited file. The Windows desktop claims its endpoint before creating a window and forwards paths into the guarded pending-open queue. The transport never reads or writes banks. [Qualification boundary](../crates/platform/starbank-instance/verification/WINDOWS_INSTANCE.md)
+
+`starbank-dialog` owns the Linux GTK dialog lifecycle, process-scoped display isolation, plain request/result models and owner-thread completion. It has no Tauri dependency and defaults to portable model validation without GTK. The desktop dispatches onto its GTK thread and transfers only owned Rust results through a bounded channel. A single consuming widget-destruction function contains the GTK binding's required unsafe call; the application retains `forbid(unsafe_code)`. This is a complete independently testable platform boundary, rather than a helper crate for one function. It must pass its native lifecycle and installed integration checks before replacing the existing RFD path. [Verification scope](../crates/platform/starbank-dialog/verification/README.md)
 
 ## Suggested file organization
 

@@ -19,6 +19,7 @@ members = [
     "crates/formats/sc2bank/fuzz",
     "crates/foundation/starbank-core",
     "crates/platform/starbank-fs",
+    "crates/platform/starbank-dialog",
     "crates/platform/starbank-instance",
 ]
 resolver = "3"
@@ -49,6 +50,9 @@ wasm-bindgen = "=0.2.129"
 
 # Native Windows capabilities
 windows-sys = "=0.61.2"
+
+# Native Linux interface
+gtk = "=0.18.2"
 
 # Versioned command and settings models
 serde = { version = "=1.0.229", features = ["derive"] }

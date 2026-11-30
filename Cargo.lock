@@ -3406,6 +3406,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "starbank-dialog"
+version = "0.1.0"
+dependencies = [
+ "gtk",
+ "tempfile",
+]
+
+[[package]]
 name = "starbank-editor"
 version = "0.1.0"
 dependencies = [

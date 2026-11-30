@@ -1,0 +1,21 @@
+# Linux native dialog boundary
+
+WP-02 / REQ-ENG-02 and WP-13 / REQ-UI-09, with safe-navigation requirements REQ-EDIT-07 and REQ-SAVE-01.
+
+The crate owns plain dialog requests and Linux GTK object lifetimes; it does not depend on Tauri, access banks or expose GTK objects across threads. `native-gtk` is optional and Linux-only. The ordinary workspace matrix runs model validation without display dependencies. The desktop's future integration will dispatch onto the existing GTK owner and return only owned Rust data through its bounded channel.
+
+The backend uses safe GTK references and one audited consuming widget-destruction leaf. A response takes local state once, copies its result and defers disposal to an owner-thread idle callback. Chooser disposal, hidden-parent destruction and lease release precede completion. An abandoned receiver does not move or destroy GTK state on an executor thread. The cached X11 context and partial initialization failures are deliberately process-scoped; the secondary display is never explicitly closed per dialog. Other backends and default-animation-disabled operation do not receive the X11 isolation lease guarantee.
+
+On macOS arm64 with Rust 1.100.0, both portable model tests, strict all-target Clippy and warnings-denied rustdoc passed offline and locked. These do not compile or execute the Linux GTK feature. Independent source review found and corrected a prompt traversal that would have made action-button labels selectable; only the immediate message-area labels now change, matching the existing behavior. Linux compilation and all native execution remain pending.
+
+Both Linux desktop CI legs select warnings-denied `native-gtk` Clippy and the ordinary feature libtests without a display. A separate private HOME/XDG/TMP, Xvfb and D-Bus step runs exactly:
+
+```sh
+cargo test --locked -p starbank-dialog --features native-gtk --lib \
+  session::tests::native::native_dialog_owner_cleanup_precedes_completion_and_releases_picker_lease \
+  -- --ignored --exact --test-threads=1 --color never
+```
+
+The fixture explicitly uses X11, `GTK_USE_PORTAL=0` and fatal GTK criticals. It tests actual chooser and prompt objects, accepts/cancels/deletion responses, duplicate responses, weak finalization before completion, lease reuse, abandoned receivers and unchanged application display/settings/source bytes. Synthetic response emission is not native keyboard or portal acceptance. The existing installed editor suites must qualify the later app integration separately. In particular, seven configured call sites do not prove seven native UI workflows; Backup Copy still needs its own native acceptance before making that claim.
+
+The RFD fork and its existing ownership gates remain during this standalone qualification. Removing them requires both architecture lifecycle results, app integration with all three async confirmation implementations migrated, unchanged installed suite results, and verified target graphs. The independent GLib security backport remains necessary.
