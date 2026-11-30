@@ -1,6 +1,6 @@
 # GLib 0.18.5 security backport
 
-`crates/vendor/glib` contains the 121 files shipped in `glib-0.18.5.crate`.
+`third_party/glib` contains the 121 files shipped in `glib-0.18.5.crate`.
 The crates.io archive SHA-256 is
 `233daaf6e83ae6a12a52055f568f9d7cf4671dabb78ff9560ab6da230ce00ee5`.
 The package metadata identifies gtk-rs-core revision
@@ -20,8 +20,8 @@ Check the snapshot from the repository root with Python 3.11 or later on
 Linux or macOS.
 
 ```sh
-python3 crates/vendor/verification/glib/check.py
-python3 crates/vendor/verification/glib/test_check.py
+python3 third_party/verification/glib/check.py
+python3 third_party/verification/glib/test_check.py
 ```
 
 Pass `--original-crate /path/to/glib-0.18.5.crate` to check the archive

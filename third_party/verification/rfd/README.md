@@ -1,6 +1,6 @@
 # RFD 0.17.2 GTK ownership and picker isolation
 
-`crates/vendor/rfd` contains all 61 files published in `rfd-0.17.2.crate`.
+`third_party/rfd` contains all 61 files published in `rfd-0.17.2.crate`.
 The crates.io archive SHA-256 is
 `20dafead71c16a34e1ff357ddefc8afc11e7d51d6d2b9fbd07eaa48e3e540220`.
 The package's VCS metadata records revision
@@ -30,8 +30,8 @@ Use Python 3.11 or later on Linux or macOS to verify the vendored tree from
 the repository root.
 
 ```sh
-python3 -B crates/vendor/verification/rfd/check.py
-python3 -B crates/vendor/verification/rfd/test_check.py
+python3 -B third_party/verification/rfd/check.py
+python3 -B third_party/verification/rfd/test_check.py
 ```
 
 The verifier requires the exact file inventory and digests recorded in
@@ -46,7 +46,7 @@ After building the desktop renderer, run the ownership fixture on Linux with
 the normal GTK development dependencies installed:
 
 ```sh
-python3 -B crates/vendor/verification/rfd/run_ownership.py
+python3 -B third_party/verification/rfd/run_ownership.py
 ```
 
 The runner uses the pinned Rust toolchain and the root locked desktop build's
@@ -70,7 +70,7 @@ all 93 Cargo-reported directories.
 The fixture is authored Rust with the root formatting configuration:
 
 ```sh
-rustfmt --check --edition 2021 crates/vendor/verification/rfd/ownership.rs
+rustfmt --check --edition 2021 third_party/verification/rfd/ownership.rs
 ```
 
 ## Opt-in X11 picker display isolation
@@ -128,7 +128,7 @@ process exit. The recorded object checks observe disposal notifications and
 release of the probe's explicit references. They do **not** prove complete
 GObject finalization, absence of all retained GTK caches or a leak-free process.
 They qualify the standalone process-lifetime experiment, not this integrated
-Rust adapter. [Standalone diagnostic scope](../../../../apps/starbank-desktop/verification/gtk-chooser/README.md)
+Rust adapter. [Standalone diagnostic scope](../../../apps/starbank-desktop/verification/gtk-chooser/README.md)
 
 Integrated installed-native ordinary-keyboard proof is **pending CI**. Local
 checks and standalone repetitions do not establish that the app's ordinary
@@ -138,5 +138,5 @@ screen's animation setting.
 The authored future fixture also uses the root Rust formatting configuration:
 
 ```sh
-rustfmt --check --edition 2021 crates/vendor/verification/rfd/future.rs
+rustfmt --check --edition 2021 third_party/verification/rfd/future.rs
 ```

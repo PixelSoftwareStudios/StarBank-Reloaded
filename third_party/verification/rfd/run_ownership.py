@@ -11,8 +11,8 @@ import tempfile
 import tomllib
 
 
-ROOT = Path(__file__).resolve().parents[4]
-VENDOR = ROOT / "crates/vendor/rfd"
+ROOT = Path(__file__).resolve().parents[3]
+VENDOR = ROOT / "third_party/rfd"
 TESTS = (
     "backend::gtk3::file_dialog::dialog_ffi::gtk_ownership_getters",
     "backend::gtk3::message_dialog::gtk_ownership_children",

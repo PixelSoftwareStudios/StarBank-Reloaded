@@ -9,8 +9,8 @@ use crate::layout::check_source;
 const RUST_PATHSPEC: &str = "*.rs";
 const ARCHIVE_EXCLUSION: &str = ":(exclude,top)original/";
 // Publisher formatting is preserved and checked by the vendored byte-integrity gate.
-const GLIB_VENDOR_EXCLUSION: &str = ":(exclude,top)crates/vendor/glib/";
-const RFD_VENDOR_EXCLUSION: &str = ":(exclude,top)crates/vendor/rfd/";
+const GLIB_VENDOR_EXCLUSION: &str = ":(exclude,top)third_party/glib/";
+const RFD_VENDOR_EXCLUSION: &str = ":(exclude,top)third_party/rfd/";
 const GIT_SYMLINK_MODE: &[u8] = b"120000 ";
 
 pub(crate) fn run() -> ExitCode {
