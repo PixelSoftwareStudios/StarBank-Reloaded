@@ -131,8 +131,9 @@ export async function verifyNativeLayout({
     const edgeTolerance = arguments[1];
     const path = paths[0], sidebar = document.querySelector('aside.map-pane');
     const workspace = document.querySelector('.bank-workspace');
-    const filename = path.querySelector('[aria-current="location"]');
-    if (!sidebar || !workspace || !filename) return null;
+    const filenameItem = path.querySelector('li[aria-current="location"]');
+    const filename = filenameItem?.querySelector(':scope > bdi');
+    if (!sidebar || !workspace || !filenameItem || !filename) return null;
     const bounds = path.getBoundingClientRect(), name = filename.getBoundingClientRect();
     const rect = (node) => { const r = node.getBoundingClientRect();
       return {left:r.left, right:r.right, top:r.top, bottom:r.bottom}; };
@@ -142,9 +143,10 @@ export async function verifyNativeLayout({
       segments:Array.from(path.querySelectorAll('li bdi'), (item) => item.textContent),
       offset:path.scrollLeft, limit:path.scrollWidth - path.clientWidth,
       pathClientWidth:path.clientWidth, pathScrollWidth:path.scrollWidth,
-      pathBounds:rect(path), filenameBounds:rect(filename),
+      pathBounds:rect(path), filenameBounds:rect(filename), filenameItemBounds:rect(filenameItem),
       visible:bounds.width > 0 && bounds.height > 0,
-      filenameVisible:name.left >= bounds.left - edgeTolerance && name.right <= bounds.right + edgeTolerance,
+      filenameVisible:name.width > 0 && name.height > 0 &&
+        name.left >= bounds.left - edgeTolerance && name.right <= bounds.right + edgeTolerance,
       focused:document.activeElement === path,
       focusVisible:path.matches(':focus-visible') && getComputedStyle(path).outlineStyle === 'solid',
       scrollbarHidden:getComputedStyle(path).scrollbarWidth === 'none' ||
@@ -253,6 +255,7 @@ export async function verifyNativeLayout({
         pathScrollWidth,
         pathBounds,
         filenameBounds,
+        filenameItemBounds,
         filenameVisible,
         focused,
         focusVisible,
@@ -268,6 +271,7 @@ export async function verifyNativeLayout({
         pathScrollWidth,
         pathBounds,
         filenameBounds,
+        filenameItemBounds,
         filenameVisible,
         focused,
         focusVisible,
