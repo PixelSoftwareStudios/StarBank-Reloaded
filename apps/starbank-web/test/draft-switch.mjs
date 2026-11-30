@@ -9,6 +9,7 @@ export async function verifyTableDraftSwitch(page, chooseBank) {
   await chooseBank("DraftFixture.SC2Bank", bank);
   const tableTab = page.getByRole("tab", { name: "Table View" });
   const rawTab = page.getByRole("tab", { name: "Raw View" });
+  const tabs = page.getByRole("tablist", { name: "Bank views" });
   const raw = page.getByRole("textbox", { name: "Bank XML" });
   const gold = page.getByRole("textbox", { name: "Gold · Value value" });
   const rank = page.getByRole("textbox", { name: "Rank · Value value" });
@@ -122,7 +123,18 @@ export async function verifyTableDraftSwitch(page, chooseBank) {
   await rank.and(invalid).waitFor();
   assert.equal(await apply.isDisabled(), true);
   await tableTab.press("ArrowRight");
+  await rawTab.and(page.locator(":focus")).waitFor();
   assert.equal(await rawTab.getAttribute("aria-selected"), "false");
+  await page.keyboard.press("Shift+Tab");
+  await tabs.and(page.locator('[tabindex="0"]')).waitFor();
+  assert.equal(
+    await tabs.evaluate((list) => list.contains(document.activeElement)),
+    false,
+  );
+  assert.equal(await tableTab.getAttribute("aria-selected"), "true");
+  assert.equal(await rank.inputValue(), "12,34");
+  assert.equal(await dirty.count(), 0);
+  assert.equal(await decision.count(), 0);
   await rawTab.press("Enter");
   await decision.getByRole("button", { name: "Repair edits" }).click();
   await decision.waitFor({ state: "hidden" });

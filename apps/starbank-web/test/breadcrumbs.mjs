@@ -14,6 +14,7 @@ assert(
 
 const wide = { width: 850, height: 500 };
 const narrow = { width: 390, height: 640 };
+const headerTabLimit = 8;
 
 const server = await createServer({
   root: fileURLToPath(new URL("../", import.meta.url)),
@@ -79,6 +80,47 @@ async function verify(origin, engine) {
     );
     const reveal = page.getByRole("button", { name: "Open in Folder" });
     const iconWidth = (await reveal.boundingBox()).width;
+
+    const tabs = page.getByRole("tablist", { name: "Bank views" });
+    const table = tabs.getByRole("tab", { name: "Table View" });
+    const raw = tabs.getByRole("tab", { name: "Raw View" });
+    const focused = page.locator(":focus");
+    const entry = tabs.and(page.locator('[tabindex="0"]'));
+    await entry.waitFor();
+    await path.press("End");
+    // The breadcrumb precedes the header action buttons and tab list.
+    for (
+      let step = 0;
+      (await table.and(focused).count()) === 0 && step < headerTabLimit;
+      step++
+    )
+      await page.keyboard.press("Tab");
+    assert.equal(
+      await table.and(focused).count(),
+      1,
+      "Tab must enter Table View",
+    );
+    assert.equal(await table.getAttribute("aria-selected"), "true");
+
+    await page.keyboard.press("ArrowRight");
+    await raw
+      .and(focused)
+      .and(page.locator('[aria-selected="true"]'))
+      .waitFor();
+    await page.keyboard.press("Shift+Tab");
+    await entry.waitFor();
+    assert.equal(
+      await tabs.evaluate((list) => list.contains(document.activeElement)),
+      false,
+    );
+    assert.equal(await raw.getAttribute("aria-selected"), "true");
+    await page.keyboard.press("Tab");
+    await raw.and(focused).waitFor();
+    await page.keyboard.press("ArrowLeft");
+    await table
+      .and(focused)
+      .and(page.locator('[aria-selected="true"]'))
+      .waitFor();
 
     await page.setViewportSize(narrow);
     await atTail();

@@ -151,6 +151,7 @@ export function BankEditor({
     view === "simple" && !profile
       ? "table"
       : (view ?? (profile ? "simple" : "table"));
+  const [tabbingBackOut, setTabbingBackOut] = useState(false);
   const [structure, setStructure] = useState<{
     revision: string;
     sectionId?: string;
@@ -640,7 +641,30 @@ export function BankEditor({
         <Tabs.List
           aria-label="Bank views"
           className="editor-tab-list flex overflow-auto border-b border-line"
+          {...(tabbingBackOut ? { tabIndex: -1 } : {})}
+          onBlur={(event) => {
+            if (
+              !(event.relatedTarget instanceof Node) ||
+              !event.currentTarget.contains(event.relatedTarget)
+            )
+              setTabbingBackOut(false);
+          }}
           onKeyDown={(event) => {
+            // WebKitGTK can report the Shift+Tab key as Unidentified.
+            // Skip the list's entry stop for the browser's reverse traversal.
+            if (
+              event.shiftKey &&
+              !event.ctrlKey &&
+              !event.altKey &&
+              !event.metaKey &&
+              !event.defaultPrevented &&
+              (event.key === "Tab" ||
+                (event.key === "Unidentified" && event.code === "Tab")) &&
+              event.target instanceof HTMLButtonElement &&
+              event.target.getAttribute("role") === "tab"
+            ) {
+              setTabbingBackOut(true);
+            }
             // Radix activates the tab from keydown. Its native button click can
             // otherwise activate the newly focused dialog button.
             if (hasDraft && (event.key === "Enter" || event.key === " "))
