@@ -294,6 +294,43 @@ jobs:
       - name: Test the breadcrumb layout and keyboard navigation
         run: pnpm --filter starbank-web exec node test/breadcrumbs.mjs chromium firefox webkit
 
+  release-packages:
+    name: Release package on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    env:
+      CARGO_BUILD_JOBS: 2
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - run: rustup show
+      - run: pnpm install --frozen-lockfile
+      - name: Build the unsigned release macOS app bundle
+        if: runner.os == 'macOS'
+        run: pnpm --filter starbank-desktop exec tauri build --bundles app --no-sign -- --locked
+      - name: Verify the release macOS package payload
+        if: runner.os == 'macOS'
+        run: >-
+          python3 apps/starbank-desktop/verification/verify_package.py
+          target/release/bundle "${{ runner.os }}" "${{ runner.arch }}"
+      - name: Build the unsigned release NSIS installer
+        if: runner.os == 'Windows'
+        run: pnpm --filter starbank-desktop exec tauri build --bundles nsis --no-sign -- --locked
+      - name: Verify silent release NSIS install and uninstall
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./apps/starbank-desktop/verification/windows-nsis.ps1 -BuildProfile release
+
   desktop:
     name: Native desktop on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}

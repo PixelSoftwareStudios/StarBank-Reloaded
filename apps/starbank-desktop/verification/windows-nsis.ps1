@@ -1,5 +1,8 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('debug', 'release', IgnoreCase = $false)]
+    [string] $BuildProfile = 'debug'
+)
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 3.0
@@ -252,8 +255,9 @@ if (-not $roaming.PSIsContainer) { throw 'RoamingAppData must be an existing dir
 Assert-PlainPath $roaming
 $appDataNamespace = Join-Path $roaming.FullName $bundleId
 
-$buildDir = Join-Path $workspace 'target/debug'
-$expectedExecutable = Get-ExpectedNsisExecutable (Join-Path $buildDir $mainBinary)
+$buildDir = Join-Path (Join-Path $workspace 'target') $BuildProfile
+$buildSourcePath = Join-Path $buildDir $mainBinary
+$expectedExecutable = Get-ExpectedNsisExecutable $buildSourcePath
 $bundleDir = Join-Path $buildDir 'bundle/nsis'
 $installers = @(Get-ChildItem -LiteralPath $bundleDir -Filter '*-setup.exe' -Force -File)
 $expectedInstaller = '{0}_{1}_x64-setup.exe' -f $product, $config.version
@@ -265,6 +269,7 @@ Assert-PlainPath $installer
 if ((Get-AuthenticodeSignature -LiteralPath $installer.FullName).Status -ne 'NotSigned') {
     throw 'The CI installer must be unsigned.'
 }
+Write-Output "Verifying unsigned NSIS build profile '$BuildProfile' from $buildSourcePath."
 
 $machineKeys = @(
     "HKLM:\$extensionKey", "HKLM:\$classKey", "HKLM:\$uninstallKey",
@@ -369,6 +374,9 @@ try {
     Write-Output "Retaining failed NSIS test files at $($work.FullName) and app-data fixture at $appDataNamespace."
     $report = [ordered]@{
         phase = $phase
+        buildProfile = $BuildProfile
+        buildSourcePath = $buildSourcePath
+        installerPath = $installer.FullName
         appDataPreservation = @(
             if ($null -ne $preservation) {
                 foreach ($file in $preservation.files) {
