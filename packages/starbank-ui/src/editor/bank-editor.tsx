@@ -117,9 +117,10 @@ function handleTabMouseDown(event: MouseEvent<HTMLButtonElement>) {
     event.button === 0 &&
     !event.ctrlKey &&
     !event.defaultPrevented &&
-    !event.currentTarget.disabled
+    !event.currentTarget.disabled &&
+    event.currentTarget.ownerDocument.activeElement === event.currentTarget
   ) {
-    // The composed Radix trigger/item handlers still focus and activate the tab.
+    // An already-focused trigger does not enter the group again.
     event.stopPropagation();
   }
 }
@@ -656,6 +657,18 @@ export function BankEditor({
           aria-label="Bank views"
           className="editor-tab-list flex overflow-auto border-b border-line"
           {...(tabbingBackOut ? { tabIndex: -1 } : {})}
+          onMouseDown={(event) => {
+            // Radix focused the newly pressed trigger before bubbling here.
+            if (
+              event.button === 0 &&
+              !event.ctrlKey &&
+              !event.defaultPrevented &&
+              event.target instanceof HTMLButtonElement &&
+              event.target.getAttribute("role") === "tab" &&
+              event.target.ownerDocument.activeElement === event.target
+            )
+              event.preventDefault();
+          }}
           onBlur={(event) => {
             if (
               !(event.relatedTarget instanceof Node) ||
