@@ -150,6 +150,36 @@ export async function verifyDesktopProfileImport(
     await simple.click();
     await simple.and(focused).waitFor();
     assert.equal(await simple.getAttribute("aria-selected"), "true");
+    const repeatedMouseDown = await simple.evaluateHandle((tab) => {
+      const observed = { event: null, stop: () => {} };
+      const capture = (event) => {
+        observed.event = event;
+      };
+      tab.addEventListener("mousedown", capture, { capture: true, once: true });
+      observed.stop = () => tab.removeEventListener("mousedown", capture, true);
+      return observed;
+    });
+    try {
+      await simple.click();
+      assert.deepEqual(
+        await repeatedMouseDown.evaluate(({ event }) => ({
+          trusted: event?.isTrusted,
+          prevented: event?.defaultPrevented,
+          button: event?.button,
+          buttons: event?.buttons,
+        })),
+        { trusted: true, prevented: false, button: 0, buttons: 1 },
+        "A repeated primary tab click must preserve the native mouse-down default.",
+      );
+      await simple.and(focused).waitFor();
+      assert.equal(await simple.getAttribute("aria-selected"), "true");
+    } finally {
+      try {
+        await repeatedMouseDown.evaluate((observed) => observed.stop());
+      } finally {
+        await repeatedMouseDown.dispose();
+      }
+    }
     assert.equal(await tabs.getAttribute("tabindex"), "0");
     assertUnchangedBank(engine, active, fixture.bank);
   } finally {

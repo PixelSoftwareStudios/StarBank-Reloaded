@@ -1,6 +1,7 @@
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   lazy,
+  type MouseEvent,
   type ReactNode,
   Suspense,
   useCallback,
@@ -109,6 +110,18 @@ function labelDraftFields(
     }
   }
   return labels;
+}
+
+function handleTabMouseDown(event: MouseEvent<HTMLButtonElement>) {
+  if (
+    event.button === 0 &&
+    !event.ctrlKey &&
+    !event.defaultPrevented &&
+    !event.currentTarget.disabled
+  ) {
+    // The composed Radix trigger/item handlers still focus and activate the tab.
+    event.stopPropagation();
+  }
 }
 
 export function BankEditor({
@@ -643,19 +656,6 @@ export function BankEditor({
           aria-label="Bank views"
           className="editor-tab-list flex overflow-auto border-b border-line"
           {...(tabbingBackOut ? { tabIndex: -1 } : {})}
-          onMouseDown={(event) => {
-            // Radix has already focused and activated the trigger before bubbling here.
-            // Avoid leaving the group's click-entry flag set after that focus event.
-            if (
-              event.button === 0 &&
-              !event.ctrlKey &&
-              !event.defaultPrevented &&
-              event.target instanceof HTMLButtonElement &&
-              event.target.getAttribute("role") === "tab" &&
-              event.target.ownerDocument.activeElement === event.target
-            )
-              event.preventDefault();
-          }}
           onBlur={(event) => {
             if (
               !(event.relatedTarget instanceof Node) ||
@@ -687,14 +687,26 @@ export function BankEditor({
           }}
         >
           {profile && (
-            <Tabs.Trigger className={tabClasses} value="simple">
+            <Tabs.Trigger
+              className={tabClasses}
+              value="simple"
+              onMouseDown={handleTabMouseDown}
+            >
               Simple View
             </Tabs.Trigger>
           )}
-          <Tabs.Trigger className={tabClasses} value="table">
+          <Tabs.Trigger
+            className={tabClasses}
+            value="table"
+            onMouseDown={handleTabMouseDown}
+          >
             Table View
           </Tabs.Trigger>
-          <Tabs.Trigger className={tabClasses} value="raw">
+          <Tabs.Trigger
+            className={tabClasses}
+            value="raw"
+            onMouseDown={handleTabMouseDown}
+          >
             Raw View
           </Tabs.Trigger>
         </Tabs.List>
