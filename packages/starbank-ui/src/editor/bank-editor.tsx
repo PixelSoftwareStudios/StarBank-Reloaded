@@ -125,6 +125,51 @@ function handleTabMouseDown(event: MouseEvent<HTMLButtonElement>) {
   }
 }
 
+function focusLastHeaderControl(
+  header: HTMLElement | null,
+  viewList: HTMLElement,
+) {
+  if (!header) return false;
+  const previous = header.ownerDocument.activeElement;
+  if (!viewList.contains(previous)) return false;
+  // This owned header uses DOM order with natural or zero tab stops.
+  const controls = header.querySelectorAll(
+    "button, input, select, textarea, summary, a[href], [tabindex]",
+  );
+  for (let index = controls.length - 1; index >= 0; index--) {
+    const control = controls[index];
+    if (
+      !(control instanceof HTMLElement) ||
+      control.tabIndex < 0 ||
+      control.matches(":disabled") ||
+      control.closest("[hidden], [inert], [aria-hidden='true']")
+    )
+      continue;
+    const closed = control.closest("details:not([open])");
+    if (closed && !closed.querySelector(":scope > summary")?.contains(control))
+      continue;
+    const bounds = control.getBoundingClientRect();
+    const style = getComputedStyle(control);
+    if (
+      bounds.width <= 0 ||
+      bounds.height <= 0 ||
+      style.display === "none" ||
+      style.visibility !== "visible" ||
+      Number(style.opacity) === 0
+    )
+      continue;
+    control.focus({ preventScroll: true });
+    const active = header.ownerDocument.activeElement;
+    return (
+      active === control &&
+      active !== previous &&
+      header.contains(active) &&
+      !viewList.contains(active)
+    );
+  }
+  return false;
+}
+
 export function BankEditor({
   controller,
   document,
@@ -166,6 +211,7 @@ export function BankEditor({
     view === "simple" && !profile
       ? "table"
       : (view ?? (profile ? "simple" : "table"));
+  const editorHeader = useRef<HTMLElement>(null);
   const [tabbingBackOut, setTabbingBackOut] = useState(false);
   const [structure, setStructure] = useState<{
     revision: string;
@@ -600,7 +646,7 @@ export function BankEditor({
       className="document-editor [--editor-primary-bg:var(--primary-action-bg)] [--editor-primary-text:var(--primary-action-text)] grid h-full min-h-[30rem] min-w-0 grid-rows-[auto_minmax(0,1fr)_auto_auto] gap-2 p-3.5 pb-[calc(0.875rem_+_2px)] text-[0.875rem] min-[42rem]:min-h-0 [.starbank-shell[data-density=comfortable]_&]:gap-3 [.starbank-shell[data-density=comfortable]_&]:p-[1.125rem] [.starbank-shell[data-density=comfortable]_&]:pb-[calc(1.125rem_+_2px)]"
       {...fileDropHandlers(controller.onOpenFile, pending, run)}
     >
-      <header className="editor-header grid gap-[0.3125rem]">
+      <header ref={editorHeader} className="editor-header grid gap-[0.3125rem]">
         <div className="editor-header-bar flex min-w-0 items-center gap-1.5">
           {showBreadcrumbs && document.breadcrumbs && (
             <BankBreadcrumbs segments={document.breadcrumbs} />
@@ -690,6 +736,20 @@ export function BankEditor({
               event.target instanceof HTMLButtonElement &&
               event.target.getAttribute("role") === "tab"
             ) {
+              if (
+                event.nativeEvent.key === "Unidentified" &&
+                event.nativeEvent.code === "Tab" &&
+                !event.nativeEvent.isComposing &&
+                event.currentTarget.contains(event.target) &&
+                event.target.ownerDocument.activeElement === event.target &&
+                focusLastHeaderControl(
+                  editorHeader.current,
+                  event.currentTarget,
+                )
+              ) {
+                event.preventDefault();
+                return;
+              }
               // Commit before the browser performs its default focus traversal.
               flushSync(() => setTabbingBackOut(true));
             }

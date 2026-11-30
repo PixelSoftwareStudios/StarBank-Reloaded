@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import {
+  dispatchSyntheticHeaderTab,
+  verifySyntheticHeaderTab,
+} from "./synthetic-header-tab.mjs";
 
 const bank =
   '<Bank><Section name="Player"><Key name="Gold"><Value int="001"/></Key><Key name="Rank"><Value int="002"/></Key><Key name="Precise"><Value fixed="0.001"/></Key><Key name="Caption"><Value string="Original"/></Key></Section></Bank>';
@@ -20,6 +24,9 @@ export async function verifyTableDraftSwitch(page, chooseBank) {
   const decision = page.getByRole("dialog", {
     name: "Table draft could not be applied",
   });
+  await verifySyntheticHeaderTab(page, tableTab);
+  assert.equal(await gold.inputValue(), "001");
+  assert.equal(await dirty.count(), 0);
 
   async function holdInvalidDraft() {
     await page.evaluate(() =>
@@ -122,6 +129,18 @@ export async function verifyTableDraftSwitch(page, chooseBank) {
   await rank.fill("12,34");
   await rank.and(invalid).waitFor();
   assert.equal(await apply.isDisabled(), true);
+  await tableTab.click();
+  assert.deepEqual(await dispatchSyntheticHeaderTab(tableTab), {
+    trusted: false,
+    prevented: true,
+  });
+  await page
+    .locator(".document-editor header .profile-picker > summary:focus")
+    .waitFor();
+  assert.equal(await rank.inputValue(), "12,34");
+  assert.equal(await tableTab.getAttribute("aria-selected"), "true");
+  assert.equal(await dirty.count(), 0);
+  assert.equal(await decision.count(), 0);
   await tableTab.press("ArrowRight");
   await rawTab.and(page.locator(":focus")).waitFor();
   assert.equal(await rawTab.getAttribute("aria-selected"), "false");
