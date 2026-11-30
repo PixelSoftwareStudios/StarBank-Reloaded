@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { waitForWindowGone } from "./linux-gtk-dialog.mjs";
+import {
+  waitForVisibleWindow,
+  waitForWindowGone,
+} from "./linux-gtk-dialog.mjs";
 import {
   nativePointerPoint,
   parseX11Geometry,
@@ -21,6 +24,13 @@ const badTreeStderr =
   "  Resource id in failed request:  0x200001\n" +
   "  Serial number of failed request:  24\n" +
   "  Current serial number in output stream:  24\n";
+
+const badAttributesStderr =
+  "X Error of failed request:  BadWindow (invalid Window parameter)\n" +
+  "  Major opcode of failed request:  3 (X_GetWindowAttributes)\n" +
+  "  Resource id in failed request:  0x20017a\n" +
+  "  Serial number of failed request:  40\n" +
+  "  Current serial number in output stream:  41\n";
 
 function searchExit(stderr = "", overrides = {}) {
   return Object.assign(new Error("xdotool exited"), {
@@ -55,6 +65,7 @@ function virtualTime(search) {
 }
 
 for (const [query, stderr] of [
+  ["attributes", badAttributesStderr],
   ["title", badWindowStderr],
   ["tree", badTreeStderr],
 ]) {
@@ -93,7 +104,7 @@ test("a clean no-match result is immediate and preserves visible exact-title sea
 });
 
 test("repeated BadWindow results stop within the original deadline", async () => {
-  for (const stderr of [badWindowStderr, badTreeStderr]) {
+  for (const stderr of [badWindowStderr, badTreeStderr, badAttributesStderr]) {
     const timeouts = [];
     const clock = virtualTime((searchArgs, timeout, advance) => {
       assert.deepEqual(searchArgs, args);
@@ -128,6 +139,19 @@ test("a clean no-match at or after the deadline does not confirm closure", async
 
 test("unrelated commands, errors and incomplete results remain fatal", async () => {
   const failures = [
+    searchExit(badAttributesStderr, { cmd: "xdotool getwindowname 2097155" }),
+    searchExit(
+      badAttributesStderr.replace(
+        "3 (X_GetWindowAttributes)",
+        "3 (X_QueryTree)",
+      ),
+    ),
+    searchExit(
+      badAttributesStderr.replace(
+        "3 (X_GetWindowAttributes)",
+        "4 (X_GetWindowAttributes)",
+      ),
+    ),
     searchExit(badWindowStderr, { cmd: "xdotool getwindowname 2097155" }),
     searchExit(badTreeStderr, { cmd: "xdotool getwindowname 2097155" }),
     searchExit(badWindowStderr, { code: 2 }),
@@ -153,6 +177,156 @@ test("unrelated commands, errors and incomplete results remain fatal", async () 
     });
     await assert.rejects(
       waitForWindowGone(title, clock.options),
+      (error) => error === failure,
+    );
+    assert.equal(attempts, 1);
+    assert.deepEqual(clock.paused, []);
+  }
+});
+
+const visibleArgs = [
+  "search",
+  "--onlyvisible",
+  "--name",
+  "^StarBank Reloaded$",
+];
+const visibleCommand = ["xdotool", ...visibleArgs].join(" ");
+const visibleExit = (stderr = "", overrides = {}) =>
+  searchExit(stderr, { cmd: visibleCommand, ...overrides });
+
+test("opening retries clean no-match and each exact search BadWindow before a unique result", async () => {
+  const outcomes = [
+    visibleExit(),
+    visibleExit(badAttributesStderr),
+    visibleExit(badTreeStderr),
+    visibleExit(badWindowStderr),
+    "2097155",
+  ];
+  let attempts = 0;
+  const clock = virtualTime((searchArgs, timeout) => {
+    assert.deepEqual(searchArgs, visibleArgs);
+    assert.equal(timeout, 3_000);
+    const outcome = outcomes[attempts++];
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
+  });
+  assert.equal(await waitForVisibleWindow(title, clock.options), "2097155");
+  assert.equal(attempts, 5);
+  assert.deepEqual(clock.paused, [100, 100, 100, 100]);
+});
+
+test("opening escapes the exact title and accepts only one canonical uint32 ID", async () => {
+  const clock = virtualTime((searchArgs) => {
+    assert.deepEqual(searchArgs, [
+      "search",
+      "--onlyvisible",
+      "--name",
+      "^Close\\?$",
+    ]);
+    return "4294967295";
+  });
+  assert.equal(
+    await waitForVisibleWindow("Close?", clock.options),
+    "4294967295",
+  );
+  for (const invalid of [
+    "2097155\n2097156",
+    "",
+    "0",
+    "01",
+    "-1",
+    "+1",
+    "4294967296",
+    "2097155 ",
+    undefined,
+  ]) {
+    let attempts = 0;
+    const invalidClock = virtualTime(() => {
+      attempts += 1;
+      return invalid;
+    });
+    await assert.rejects(waitForVisibleWindow(title, invalidClock.options));
+    assert.equal(attempts, 1);
+    assert.deepEqual(invalidClock.paused, []);
+  }
+});
+
+test("sustained opening misses or exact BadWindow stop within the existing deadline", async () => {
+  for (const stderr of [
+    "",
+    badAttributesStderr,
+    badTreeStderr,
+    badWindowStderr,
+  ]) {
+    const timeouts = [];
+    const clock = virtualTime((searchArgs, timeout, advance) => {
+      assert.deepEqual(searchArgs, visibleArgs);
+      timeouts.push(timeout);
+      advance(timeout + (timeouts.length === 1 ? 0.5 : 0));
+      throw visibleExit(stderr);
+    });
+    await assert.rejects(waitForVisibleWindow(title, clock.options), {
+      message: `The ${title} window did not appear.`,
+    });
+    assert.deepEqual(timeouts, [3_000, 3_000, 3_000, 699]);
+    assert.deepEqual(clock.paused, [100, 100, 100]);
+    assert.equal(clock.options.now(), 9_999.5);
+  }
+});
+
+test("opening never accepts a match or absence arriving at or after the deadline", async () => {
+  for (const elapsed of [10_000, 10_001]) {
+    for (const result of [
+      "2097155",
+      visibleExit(),
+      visibleExit(badAttributesStderr),
+    ]) {
+      let attempts = 0;
+      const clock = virtualTime((_args, _timeout, advance) => {
+        attempts += 1;
+        advance(elapsed);
+        if (result instanceof Error) throw result;
+        return result;
+      });
+      await assert.rejects(waitForVisibleWindow(title, clock.options), {
+        message: `The ${title} window did not appear.`,
+      });
+      assert.equal(attempts, 1);
+      assert.deepEqual(clock.paused, []);
+    }
+  }
+});
+
+test("opening leaves mismatched, partial, killed and unrelated failures fatal", async () => {
+  const failures = [
+    visibleExit(badAttributesStderr, {
+      cmd: "xdotool search --sync --onlyvisible --name ^StarBank Reloaded$",
+    }),
+    visibleExit(badAttributesStderr, { code: 2 }),
+    visibleExit(badAttributesStderr, { signal: "SIGKILL", killed: true }),
+    visibleExit("", { signal: "SIGKILL", killed: true }),
+    visibleExit(badAttributesStderr, { stdout: "2097155\n" }),
+    visibleExit(
+      badAttributesStderr.replace(
+        "3 (X_GetWindowAttributes)",
+        "3 (X_GetProperty)",
+      ),
+    ),
+    visibleExit(badAttributesStderr.replace("BadWindow", "BadMatch")),
+    visibleExit(badAttributesStderr.replace("0x20017a", "invalid")),
+    visibleExit(badAttributesStderr.trimEnd()),
+    visibleExit(`${badAttributesStderr}unexpected stderr\n`),
+    visibleExit("unterminated diagnostic"),
+    visibleExit("", { stderr: undefined }),
+  ];
+  for (const failure of failures) {
+    let attempts = 0;
+    const clock = virtualTime(() => {
+      attempts += 1;
+      throw failure;
+    });
+    await assert.rejects(
+      waitForVisibleWindow(title, clock.options),
       (error) => error === failure,
     );
     assert.equal(attempts, 1);

@@ -50,11 +50,7 @@ async function requireFocus(window) {
 async function focusDialog(title) {
   assert.equal(process.platform, "linux", "GTK dialog checks require Linux.");
   assert(process.env.DISPLAY, "Run the GTK dialog check under Xvfb.");
-  const window = await xdotool(
-    ["search", "--sync", "--onlyvisible", "--name", titlePattern(title)],
-    dialogTimeout,
-  );
-  assert.match(window, /^[0-9]+$/, `Expected one visible ${title} dialog.`);
+  const window = await waitForVisibleWindow(title);
   assert.equal(await xdotool(["getwindowname", window]), title);
   await xdotool(["windowfocus", "--sync", window]);
   await requireFocus(window);
@@ -185,7 +181,9 @@ function windowDisappearedDuringSearch(stderr) {
     error ===
       "X Error of failed request:  BadWindow (invalid Window parameter)" &&
     (opcode === "  Major opcode of failed request:  20 (X_GetProperty)" ||
-      opcode === "  Major opcode of failed request:  15 (X_QueryTree)") &&
+      opcode === "  Major opcode of failed request:  15 (X_QueryTree)" ||
+      opcode ===
+        "  Major opcode of failed request:  3 (X_GetWindowAttributes)") &&
     /^ {2}Resource id in failed request: {2}0x[0-9a-f]+$/.test(resource) &&
     /^ {2}Serial number of failed request: {2}[0-9]+$/.test(serial) &&
     /^ {2}Current serial number in output stream: {2}[0-9]+$/.test(
@@ -194,6 +192,47 @@ function windowDisappearedDuringSearch(stderr) {
     end === "" &&
     extra.length === 0
   );
+}
+
+function retryableSearchFailure(error, command) {
+  return (
+    error?.cmd === command &&
+    error.code === 1 &&
+    error.killed === false &&
+    error.signal === null &&
+    error.stdout === "" &&
+    (error.stderr === "" || windowDisappearedDuringSearch(error.stderr))
+  );
+}
+
+/** Await one visible title match; observation failures never authorize input. */
+export async function waitForVisibleWindow(
+  title,
+  { search = xdotool, now = () => performance.now(), pause = delay } = {},
+) {
+  const args = ["search", "--onlyvisible", "--name", titlePattern(title)];
+  const command = ["xdotool", ...args].join(" ");
+  const deadline = now() + dialogTimeout;
+  let remaining = Math.floor(deadline - now());
+  while (remaining > 0) {
+    try {
+      const window = await search(args, Math.min(commandTimeout, remaining));
+      assert.match(
+        window,
+        /^[1-9][0-9]*$/,
+        `Expected one visible ${title} dialog.`,
+      );
+      assert(Number(window) <= 0xffff_ffff, "Expected a uint32 X11 window ID.");
+      if (now() < deadline) return window;
+      break;
+    } catch (error) {
+      if (!retryableSearchFailure(error, command)) throw error;
+    }
+    remaining = Math.floor(deadline - now());
+    if (remaining > 0) await pause(Math.min(pollInterval, remaining));
+    remaining = Math.floor(deadline - now());
+  }
+  throw new Error(`The ${title} window did not appear.`);
 }
 
 export async function waitForWindowGone(
@@ -218,22 +257,13 @@ export async function waitForWindowGone(
     try {
       await search(args, Math.min(commandTimeout, remaining));
     } catch (error) {
-      if (
-        error?.cmd !== command ||
-        error.code !== 1 ||
-        error.killed !== false ||
-        error.signal !== null ||
-        error.stdout !== ""
-      ) {
-        throw error;
-      }
+      if (!retryableSearchFailure(error, command)) throw error;
       if (error.stderr === "") {
         if (now() < deadline) return;
         break;
       }
-      // A window may disappear during xdotool's tree or title query. A clean
-      // no-match search must still confirm the window is gone.
-      if (!windowDisappearedDuringSearch(error.stderr)) throw error;
+      // A transient search failure is not proof of closure. Require a later
+      // clean no-match observation within the original deadline.
     }
     remaining = Math.floor(deadline - now());
     if (remaining > 0) await pause(Math.min(pollInterval, remaining));
