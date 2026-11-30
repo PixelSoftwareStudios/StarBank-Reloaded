@@ -20,7 +20,7 @@ const cases = [
   { name: "Settings", help: "Open editor settings" },
   { name: "Open in Folder" },
 ];
-// Three cases, with up to four key and two focus events per reverse-Tab chord.
+// The same total cap also bounds opt-in mouse/pointer diagnostics across all cases.
 const focusEventLimit = cases.length * tabLimit * 6 + 32;
 
 /** Actual keyboard/hover help without activating header actions or a file manager. */
@@ -184,6 +184,7 @@ export async function verifyHeaderTooltips({
           slot: focusTraceSlot,
           selector: '[role="group"][aria-label="Bank file path"]',
           limit: focusEventLimit,
+          pointerEvents: true,
         })) !== true;
     } catch {
       traceUnavailable = true;
@@ -198,7 +199,18 @@ export async function verifyHeaderTooltips({
         "an unobstructed selected Table tab",
         neutralPoint,
       );
-      await move(outside);
+      await recordFocus({
+        case: item.name,
+        action: "before neutral Table pointer move",
+      });
+      try {
+        await move(outside);
+      } finally {
+        await recordFocus({
+          case: item.name,
+          action: "after neutral Table pointer move",
+        });
+      }
       await waitFor("dismissed help before the next header case", allDismissed);
       const target = await waitFor(`${item.name} header target`, () =>
         readTarget(item.name),

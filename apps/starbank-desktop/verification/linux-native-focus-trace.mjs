@@ -1,9 +1,14 @@
 // Bounded, passive trusted-input diagnostics shared by the native UI verifiers.
-export function startNativeFocusTrace(evaluate, { slot, selector, limit }) {
+export function startNativeFocusTrace(
+  evaluate,
+  { slot, selector, limit, pointerEvents = false },
+) {
   return evaluate(
     `
-    const [slot, selector, limit] = arguments;
+    const [slot, selector, limit, pointerEvents] = arguments;
     const types = ["keydown", "keyup", "focusin", "focusout"];
+    if (pointerEvents)
+      types.push("pointerdown", "pointerup", "pointermove", "mousedown", "mouseup", "mousemove");
     const clip = (value) => value?.slice(0, 64) ?? null;
     function describe(element) {
       if (!(element instanceof Element)) return null;
@@ -38,6 +43,13 @@ export function startNativeFocusTrace(evaluate, { slot, selector, limit }) {
           shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey,
           repeat: event.repeat, composing: event.isComposing,
         });
+      } else if (event instanceof MouseEvent) {
+        Object.assign(detail, {
+          button: event.button, buttons: event.buttons,
+          shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey,
+        });
+        if (typeof PointerEvent !== "undefined" && event instanceof PointerEvent)
+          Object.assign(detail, {pointerType: clip(event.pointerType), primary: event.isPrimary});
       } else {
         detail.relatedTarget = describe(event.relatedTarget);
       }
@@ -47,11 +59,18 @@ export function startNativeFocusTrace(evaluate, { slot, selector, limit }) {
       const group = document.querySelector(selector);
       const style = group ? getComputedStyle(group) : null;
       const views = document.querySelector('[role="tablist"][aria-label="Bank views"]');
+      const tabs = pointerEvents && views ? Array.from(views.querySelectorAll('button[role="tab"]')).slice(0, 3) : [];
+      const table = tabs.find((tab) => tab.textContent.trim() === "Table View");
       return {
         viewTabList: views ? {tabIndex: views.tabIndex,
           containsFocus: views.contains(document.activeElement)} : null,
         activeElement: describe(document.activeElement),
         documentFocused: document.hasFocus(),
+        ...(pointerEvents ? {
+          documentVisibility: document.visibilityState,
+          tableActive: table ? table.matches(":active") : null,
+          viewTabs: tabs.map((tab) => ({...describe(tab), selected: clip(tab.getAttribute("aria-selected"))})),
+        } : {}),
         headerTargets: Array.from(document.querySelectorAll('.document-editor .editor-open-actions button'))
           .slice(0, 8).map(describe),
         breadcrumb: group ? {
@@ -81,5 +100,6 @@ export function startNativeFocusTrace(evaluate, { slot, selector, limit }) {
     slot,
     selector,
     limit,
+    pointerEvents,
   );
 }
