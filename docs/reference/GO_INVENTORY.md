@@ -1,6 +1,6 @@
 # Go prototype inventory
 
-The live checkout at `59979256b046d092c8e776495cc77070e37aa0d2` was archived in `4119421`. Its 37 tracked files and four untracked project files were moved into `original/`. The manifest records their SHA-256 hashes. The local `.gitignore` had one added exclusion for `docs/temp`; the live bytes were retained. Every other archived file matched the uploaded snapshot, including the uncommitted map-cache work and historical plans.
+The live checkout at `59979256b046d092c8e776495cc77070e37aa0d2` was archived in `a65e52d`. Its 37 tracked files and four untracked project files were archived under `original/`. The root `LICENSE` was retained and copied to `original/LICENSE`; the other files were moved. The manifest records their SHA-256 hashes. The local `.gitignore` had one added exclusion for `docs/temp`; the live bytes were retained. Every other archived file matched the uploaded snapshot, including the uncommitted map-cache work and historical plans.
 
 ## Archived capabilities
 

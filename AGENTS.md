@@ -8,7 +8,7 @@ Implement a dependable, lightweight SC2 bank editor with StarBank v2.0 parity pl
 
 Follow [the migration record](docs/reference/MIGRATION.md): inspect the actual existing repository; preserve Go/Fyne code, assets, module manifests, tests, license, old docs and dev configs under `original/` with Git history retained. Preserve hidden files that belong to the project, not secrets, personal data or build output. Never move `.git`, destroy untracked files, rewrite history, or commit a source snapshot that was guessed from chat. Report gaps between the prototype and actual code. Do not scaffold the new root until the move is verified. The supplied source snapshot is already archived in this pack. Reconcile it with the live checkout before implementation; never replace newer local work blindly.
 
-The live move was verified in `4119421`. See `docs/reference/GO_INVENTORY.md`; keep the archived bytes intact.
+The live move was verified in `a65e52d`. See `docs/reference/GO_INVENTORY.md`; keep the archived bytes intact.
 
 ## Non-negotiable engineering rules
 
