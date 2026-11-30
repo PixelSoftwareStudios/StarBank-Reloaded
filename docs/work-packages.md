@@ -66,6 +66,7 @@ Depends on: 05.
 - [x] Wire Simple View and verify synthetic profile selection, dependent changes and one-step undo. [Implementation evidence](verification/IMPLEMENTATION.md)
 - [x] Allow first legacy YAML import to request a scoped manual-author retry; verify stale-scope refusal and unchanged bank bytes/revision. [Import evidence](verification/IMPLEMENTATION.md#first-legacy-profile-import-without-inferred-author)
 - [ ] Qualify actual game profiles and their identity evidence.
+- [x] Preserve valid legacy IDs and import spaced, Unicode and long profile filenames with Rust-generated IDs; verify strict supplied IDs, author retries and unchanged bank bytes/revision in native protocol and Chromium/WASM tests. [Filename evidence](verification/IMPLEMENTATION.md#legacy-profile-filenames)
 - [ ] Implement and verify: REQ-PROF-01, REQ-PROF-02.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).
 

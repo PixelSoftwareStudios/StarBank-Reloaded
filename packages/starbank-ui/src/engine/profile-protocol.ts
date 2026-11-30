@@ -2,6 +2,8 @@ import * as v from "valibot";
 
 export const MAX_PROFILE_BYTES = 64 * 1024;
 const BANK_EXTENSION = ".sc2bank";
+const MAX_PROFILE_ID_BYTES = 128;
+const NON_IDENTIFIER_CHARACTER = /[^A-Za-z0-9._-]/;
 
 export interface EngineProfileIdentity {
   readonly author: string;
@@ -22,7 +24,7 @@ export type EngineProfileLoad =
   | { readonly format: "json"; readonly identity?: EngineProfileIdentity }
   | {
       readonly format: "legacy_yaml";
-      readonly profile_id: string;
+      readonly profile_id?: string;
       readonly identity?: EngineProfileIdentity;
     };
 
@@ -50,9 +52,17 @@ export function profileLoadForFile(
   const extension = file.name.slice(dot).toLowerCase();
   if (extension === ".json") return { format: "json", identity };
   if (extension === ".yaml" || extension === ".yml") {
+    const stem = file.name.slice(0, dot);
+    // Keep compatible IDs; the engine identifies other legacy files by their bytes.
+    const profileId =
+      stem.length > 0 &&
+      stem.length <= MAX_PROFILE_ID_BYTES &&
+      !NON_IDENTIFIER_CHARACTER.test(stem)
+        ? stem
+        : undefined;
     return {
       format: "legacy_yaml",
-      profile_id: file.name.slice(0, dot),
+      ...(profileId === undefined ? {} : { profile_id: profileId }),
       identity,
     };
   }

@@ -1,6 +1,7 @@
-use std::str;
+use std::{fmt::Write as _, str};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use sha2::{Digest, Sha256};
 use starbank_core::{Revision, is_sc2_account_handle};
 use starbank_profiles::{
 	Confidence, Control, MatchOutcome, Profile, ProfileEditError, ProfileInput, ProfileRegistry,
@@ -15,6 +16,7 @@ use crate::profile::ProfileIdentity;
 
 pub(super) const MAX_PROFILE_BYTES: usize = 64 * 1024;
 const MAX_PROFILE_IDENTITY_BYTES: usize = 256;
+const GENERATED_LEGACY_ID_PREFIX: &str = "legacy-";
 
 #[derive(Default)]
 pub(super) struct Profiles {
@@ -45,9 +47,25 @@ pub(super) enum WireProfileLoad {
 		identity: Option<WireProfileIdentity>,
 	},
 	LegacyYaml {
-		profile_id: String,
+		#[serde(default, deserialize_with = "deserialize_profile_id")]
+		profile_id: Option<String>,
 		identity: Option<WireProfileIdentity>,
 	},
+}
+
+fn deserialize_profile_id<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+	D: Deserializer<'de>,
+{
+	String::deserialize(deserializer).map(Some)
+}
+
+fn generated_legacy_id(bytes: &[u8]) -> Result<String, ProtocolError> {
+	let mut id = String::from(GENERATED_LEGACY_ID_PREFIX);
+	for byte in Sha256::digest(bytes) {
+		write!(id, "{byte:02x}").map_err(|_| ProtocolError::Internal)?;
+	}
+	Ok(id)
 }
 
 #[derive(Deserialize)]
@@ -269,28 +287,36 @@ impl Profiles {
 		if let ProfileOperation::Load(options) = operation {
 			let attachment = require_attachment(bytes, MAX_PROFILE_BYTES)?;
 			let source = str::from_utf8(attachment).map_err(|_| ProtocolError::InvalidProfile)?;
-			let (legacy_id, identity) = match options {
-				WireProfileLoad::Json { identity } => (None, identity),
+			let identity = match &options {
+				WireProfileLoad::Json { identity }
+				| WireProfileLoad::LegacyYaml { identity, .. } => identity,
+			};
+			if let Some(identity) = identity {
+				identity.validate(session)?;
+			}
+			let (profile, identity) = match options {
+				WireProfileLoad::Json { identity } => (Profile::from_json(source), identity),
 				WireProfileLoad::LegacyYaml {
 					profile_id,
 					identity,
-				} => (Some(profile_id), identity),
+				} => {
+					let author = session
+						.context
+						.as_ref()
+						.map(|context| context.author())
+						.or_else(|| identity.as_ref().map(|identity| identity.author.as_str()))
+						.ok_or(ProtocolError::ProfileContextRequired)?;
+					let profile_id = match profile_id {
+						Some(id) => id,
+						None => generated_legacy_id(attachment)?,
+					};
+					(
+						Profile::import_legacy_yaml(source, &profile_id, author),
+						identity,
+					)
+				}
 			};
-			if let Some(identity) = &identity {
-				identity.validate(session)?;
-			}
-			let profile = if let Some(profile_id) = legacy_id {
-				let author = session
-					.context
-					.as_ref()
-					.map(|context| context.author())
-					.or_else(|| identity.as_ref().map(|identity| identity.author.as_str()))
-					.ok_or(ProtocolError::ProfileContextRequired)?;
-				Profile::import_legacy_yaml(source, &profile_id, author)
-			} else {
-				Profile::from_json(source)
-			}
-			.map_err(|_| ProtocolError::InvalidProfile)?;
+			let profile = profile.map_err(|_| ProtocolError::InvalidProfile)?;
 			let registry =
 				ProfileRegistry::new(vec![profile]).map_err(|_| ProtocolError::InvalidProfile)?;
 			self.registry = Some(registry);

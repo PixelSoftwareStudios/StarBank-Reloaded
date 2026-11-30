@@ -3412,6 +3412,7 @@ dependencies = [
  "sc2bank",
  "serde",
  "serde_json",
+ "sha2 0.11.1",
  "starbank-core",
  "starbank-profiles",
  "starbank-signature",

@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { verifyBulkDraftNavigation } from "./bulk-draft-navigation.mjs";
+import { verifyBrowserLegacyFilenames } from "./desktop-profile-import.mjs";
 import { verifyDiffContext } from "./diff-context.mjs";
 import { verifyTableDraftSwitch } from "./draft-switch.mjs";
 import { verifyDropImport } from "./drop-import.mjs";
@@ -286,6 +287,7 @@ async function verifyStructuralEditing(page, value) {
 }
 
 async function verifySimpleView(page, chooseBank) {
+  await verifyBrowserLegacyFilenames(page, chooseBank);
   const profileFixtures = new URL(
     "../../../crates/domain/starbank-profiles/tests/fixtures/",
     import.meta.url,

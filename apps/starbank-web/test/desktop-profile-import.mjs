@@ -1,9 +1,15 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 const bankName = "legacy-fixture.SC2Bank";
 const contextRequired = "profile_context_required";
 const authorHandle = "9-S2-1-123";
+const renamedProfiles = [
+  "My profile.yaml",
+  "銀行.yaml",
+  `${"x".repeat(129)}.yaml`,
+];
 const profileReplyTimeout = 10_000;
 const legacyDefinition = new URL(
   "../../../crates/domain/starbank-profiles/tests/fixtures/legacy.yaml",
@@ -79,9 +85,9 @@ export async function verifyDesktopProfileImport(
   const fileInput = page.getByLabel("Bank profile file", { exact: true });
   const status = page.locator(".editor-status");
   const yaml = await readFile(legacyDefinition);
-  const load = () =>
+  const load = (name = "legacy.yaml") =>
     fileInput.setInputFiles({
-      name: "legacy.yaml",
+      name,
       mimeType: "application/yaml",
       buffer: yaml,
     });
@@ -126,6 +132,49 @@ export async function verifyDesktopProfileImport(
     profile_id: "legacy",
     identity: { author: authorHandle, bank_name: "legacy-fixture" },
   });
+
+  for (const name of renamedProfiles) {
+    await button("Clear profile").click();
+    await simple.waitFor({ state: "detached" });
+    await load(name);
+    await author.waitFor();
+    assert.equal(await simple.count(), 0);
+    assertUnchangedBank(engine, active, fixture.bank);
+    await author.fill(authorHandle);
+    await load(name);
+    await simple.waitFor();
+    await coins.waitFor();
+    assert.equal(await coins.inputValue(), "0001");
+    assert.equal(await author.count(), 0);
+    const request = bridge.wireRequests.findLast(
+      ({ command }) => command.kind === "profile_load",
+    );
+    assert.deepEqual(request.command.payload, {
+      format: "legacy_yaml",
+      identity: { author: authorHandle, bank_name: "legacy-fixture" },
+    });
+    const snapshot = engine.dispatch(
+      JSON.stringify({
+        schema_version: 1,
+        request_id: "renamed-profile-id",
+        document_id: active.document_id,
+        expected_revision: active.expected_revision,
+        command: { kind: "profile_snapshot" },
+      }),
+    );
+    try {
+      const reply = JSON.parse(snapshot.take_control());
+      assert.equal(reply.result.kind, "profile");
+      assert.equal(reply.result.payload.status, "matched");
+      assert.equal(
+        reply.result.payload.profile_id,
+        `legacy-${createHash("sha256").update(yaml).digest("hex")}`,
+      );
+    } finally {
+      snapshot.free();
+    }
+    assertUnchangedBank(engine, active, fixture.bank);
+  }
 
   const tabs = page.getByRole("tablist", { name: "Bank views", exact: true });
   const table = page.getByRole("tab", { name: "Table View", exact: true });
@@ -247,4 +296,38 @@ export async function verifyDesktopProfileImport(
     .waitFor();
   await openProfilePicker();
   assert.equal(await author.count(), 0);
+}
+
+export async function verifyBrowserLegacyFilenames(page, chooseBank) {
+  const fixture = createDesktopProfileImportFixture();
+  await chooseBank(fixture.name, fixture.bank.toString());
+  await page
+    .getByRole("heading", { name: fixture.name, exact: true })
+    .waitFor();
+  await page.getByText("Bank profile", { exact: true }).click();
+  const yaml = await readFile(legacyDefinition);
+  const simple = page.getByRole("tab", { name: "Simple View", exact: true });
+  for (const name of renamedProfiles) {
+    await page
+      .getByLabel("Map author handle supplied by you")
+      .fill(authorHandle);
+    await page.getByLabel("Bank profile file", { exact: true }).setInputFiles({
+      name,
+      mimeType: "application/yaml",
+      buffer: yaml,
+    });
+    await simple.click();
+    const coins = page.getByRole("textbox", { name: "Coins", exact: true });
+    await coins.waitFor();
+    assert.equal(await coins.inputValue(), "0001");
+    await page.getByRole("tab", { name: "Raw View", exact: true }).click();
+    const xml = page.getByRole("textbox", { name: "Bank XML", exact: true });
+    await xml.waitFor();
+    assert.equal(await xml.textContent(), fixture.bank.toString());
+    assert.equal(await page.locator(".editor-dirty-status").count(), 0);
+    await page
+      .getByRole("button", { name: "Clear profile", exact: true })
+      .click();
+    await simple.waitFor({ state: "detached" });
+  }
 }

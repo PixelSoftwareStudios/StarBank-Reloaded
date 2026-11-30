@@ -1,6 +1,11 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { AppShell, type BankEditorController } from "starbank-ui";
-import { decodeEngineReply, engineRequest } from "starbank-ui/engine/protocol";
+import {
+  decodeEngineReply,
+  engineRequest,
+  MAX_PROFILE_BYTES,
+  profileLoadForFile,
+} from "starbank-ui/engine/protocol";
 import { describe, expect, it, vi } from "vitest";
 
 const target = { document_id: "document-1", expected_revision: "14" };
@@ -45,6 +50,41 @@ const matched = {
 } as const;
 
 describe("Simple View profile workflow", () => {
+  it("preserves valid legacy IDs and delegates other filenames to the engine", () => {
+    for (const stem of ["legacy", "Legacy.v1_2-3", "x".repeat(128)]) {
+      expect(
+        profileLoadForFile({ name: `${stem}.YAML`, size: 1 }, "Bank.SC2Bank"),
+      ).toEqual({ format: "legacy_yaml", profile_id: stem });
+    }
+    for (const stem of [
+      "My profile",
+      "銀行",
+      "x".repeat(129),
+      "",
+      "legacy\n",
+    ]) {
+      const options = profileLoadForFile(
+        { name: `${stem}.yaml`, size: MAX_PROFILE_BYTES },
+        "Bank.SC2Bank",
+        "9-S2-1-123",
+      );
+      expect(options).toEqual({
+        format: "legacy_yaml",
+        identity: { author: "9-S2-1-123", bank_name: "Bank" },
+      });
+      expect(Object.hasOwn(options, "profile_id")).toBe(false);
+    }
+    expect(
+      profileLoadForFile({ name: "My profile.json", size: 1 }, "Bank.SC2Bank"),
+    ).toEqual({ format: "json" });
+    expect(() =>
+      profileLoadForFile(
+        { name: "銀行.yaml", size: MAX_PROFILE_BYTES + 1 },
+        "Bank.SC2Bank",
+      ),
+    ).toThrow(RangeError);
+  });
+
   it("decodes exact amounts and validated profile controls from the engine", () => {
     const result = {
       kind: "profile",
