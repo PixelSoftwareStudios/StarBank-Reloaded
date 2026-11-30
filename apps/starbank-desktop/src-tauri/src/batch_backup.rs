@@ -22,8 +22,10 @@ use crate::{
 	save::confirm,
 };
 
+mod placement;
 mod review;
 
+use placement::{BatchBackupCapability, BatchBackupPlacement};
 use review::{
 	BatchBackupReview, BatchReviewTarget, CompletedReview, ReviewEvidence, ReviewKind, ReviewRows,
 	SharedDirectories,
@@ -44,22 +46,6 @@ impl BatchBackupScope {
 		match self {
 			Self::All {} => None,
 			Self::Map { id } => Some(id),
-		}
-	}
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum BatchBackupPlacement {
-	Managed,
-	Adjacent,
-}
-
-impl BatchBackupPlacement {
-	fn describe(self) -> &'static str {
-		match self {
-			Self::Managed => "The verified copies will be stored in StarBank's Backups folder.",
-			Self::Adjacent => "Each verified copy will be stored beside its source bank.",
 		}
 	}
 }
@@ -205,6 +191,11 @@ impl Drop for BatchLease {
 }
 
 #[tauri::command]
+pub(crate) fn batch_backup_capability() -> BatchBackupCapability {
+	BatchBackupCapability::current()
+}
+
+#[tauri::command]
 pub(crate) async fn create_batch_backup(
 	window: WebviewWindow,
 	engine: State<'_, DesktopEngine>,
@@ -212,7 +203,7 @@ pub(crate) async fn create_batch_backup(
 	scope: BatchBackupScope,
 	placement: BatchBackupPlacement,
 ) -> Result<Option<BatchBackupReport>, BatchBackupError> {
-	if !cfg!(any(target_os = "macos", target_os = "linux")) {
+	if !batch_backup_capability().allows(placement) {
 		return Err(BatchBackupError::Unsupported);
 	}
 	let lease = batch.begin()?;
@@ -301,6 +292,7 @@ fn publish(
 			if inventory.validate_batch_generation(generation).is_err() {
 				return EntryResult::plain(BatchOutcome::InventoryChanged);
 			}
+			#[cfg(not(windows))]
 			if member.authority.validate().is_err() {
 				return EntryResult::plain(BatchOutcome::SourceUnavailable);
 			}
@@ -425,10 +417,25 @@ fn create_one(
 	placement: BackupPlacement<'_>,
 	directories: &mut SharedDirectories,
 ) -> EntryResult {
+	#[cfg(windows)]
+	let source_guard = {
+		if !matches!(placement, BackupPlacement::Adjacent) {
+			return EntryResult::plain(BatchOutcome::Rejected);
+		}
+		// Authorize the held source before the catalog rechecks the actual read and write opens.
+		let Ok(guard) = member.authority.hold_current() else {
+			return EntryResult::plain(BatchOutcome::SourceUnavailable);
+		};
+		guard
+	};
 	let Ok(source) = backup_source(member.authority.path()) else {
 		return EntryResult::plain(BatchOutcome::SourceUnavailable);
 	};
-	match catalog.create(&source, placement) {
+	#[cfg(windows)]
+	let result = catalog.create_guarded_adjacent(&source, &source_guard);
+	#[cfg(not(windows))]
+	let result = catalog.create(&source, placement);
+	match result {
 		Ok(id) => EntryResult {
 			outcome: BatchOutcome::Created,
 			backup_name: leaf_name(id.path()),
@@ -481,3 +488,5 @@ fn leaf_name(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, windows))]
+mod windows_tests;

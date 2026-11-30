@@ -21,7 +21,7 @@ pub(crate) use authority::BankAuthority;
 use authority::is_native_disk_path;
 pub(crate) use backup_status::InventoryBackupStatus;
 use batch::MapMembers;
-#[cfg(all(test, any(target_os = "macos", target_os = "linux")))]
+#[cfg(all(test, any(target_os = "macos", target_os = "linux", windows)))]
 pub(crate) use batch::scan_batch_fixture;
 pub(crate) use batch::{InventoryBatch, InventoryBatchMember};
 pub(crate) use progress::InventoryProgress;

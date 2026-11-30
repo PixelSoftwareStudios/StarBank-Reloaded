@@ -50,7 +50,11 @@ import {
 } from "./manual-signing-sheet";
 import { OpenRequests, openRequestedBank } from "./open-requests";
 import { resignOpenBank } from "./resign-bank";
-import type { ActiveBankTarget, FileDialogReply } from "./transport";
+import type {
+  ActiveBankTarget,
+  BatchBackupCapability,
+  FileDialogReply,
+} from "./transport";
 import {
   canCreateBankCopy,
   canExportBank,
@@ -66,6 +70,7 @@ import {
   exportBankCopy,
   listActiveBackups,
   pickBank,
+  readBatchBackupCapability,
   reopenBankConflict,
   restoreActiveBank,
   revealActiveBank,
@@ -140,6 +145,8 @@ function DesktopApp() {
   const [backupGeneration, setBackupGeneration] = useState(0);
   const [busy, setBusy] = useState(false);
   const [legacyExportAvailable, setLegacyExportAvailable] = useState(false);
+  const [batchBackupCapability, setBatchBackupCapability] =
+    useState<BatchBackupCapability>("unavailable");
   const [createCopyAvailable, setCreateCopyAvailable] = useState(false);
   const [revealAvailable, setRevealAvailable] = useState(false);
   const [overwriteAvailable, setOverwriteAvailable] = useState(false);
@@ -192,6 +199,7 @@ function DesktopApp() {
     void canExportBank().then(setLegacyExportAvailable, () => {});
     void canCreateBankCopy().then(setCreateCopyAvailable, () => {});
     void canRevealBank().then(setRevealAvailable, () => {});
+    void readBatchBackupCapability().then(setBatchBackupCapability, () => {});
   }, []);
 
   function requestId() {
@@ -1193,6 +1201,7 @@ function DesktopApp() {
         breadcrumbAvailable
         tools={
           <BatchBackupTools
+            capability={batchBackupCapability}
             onReview={reviewBatchBackup}
             onReviewWriteRecovery={
               writeRecovery ? () => setWriteRecoveryVisible(true) : undefined
@@ -1222,7 +1231,7 @@ function DesktopApp() {
             availability={
               verifiedReopen
                 ? { kind: "unavailable", reason: REOPEN_REQUIRED }
-                : !legacyExportAvailable
+                : batchBackupCapability === "unavailable"
                   ? {
                       kind: "unavailable",
                       reason: "Batch backup is unavailable on this platform.",

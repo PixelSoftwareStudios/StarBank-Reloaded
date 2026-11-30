@@ -137,6 +137,17 @@ export function canRevealBank(): Promise<boolean> {
   return invokeChecked(v.boolean(), "can_reveal_bank", {});
 }
 
+const batchBackupCapability = v.picklist([
+  "unavailable",
+  "adjacent_only",
+  "managed_and_adjacent",
+]);
+export type BatchBackupCapability = v.InferOutput<typeof batchBackupCapability>;
+
+export function readBatchBackupCapability(): Promise<BatchBackupCapability> {
+  return invokeChecked(batchBackupCapability, "batch_backup_capability", {});
+}
+
 export function revealActiveBank(target: ActiveBankTarget): Promise<void> {
   return invoke<void>("reveal_active_bank", { target });
 }

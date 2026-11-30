@@ -6,7 +6,9 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 #[cfg(windows)]
-use starbank_fs::{WindowsDirectoryIdentity, WindowsFileIdentity as FrozenLeafIdentity};
+use starbank_fs::{
+	WindowsDirectoryIdentity, WindowsFileIdentity as FrozenLeafIdentity, WindowsSourceReadGuard,
+};
 
 use crate::selection::BANK_EXTENSION;
 
@@ -75,8 +77,20 @@ impl BankAuthority {
 
 	#[cfg(windows)]
 	fn frozen_leaf_identity(&self) -> Option<FrozenLeafIdentity> {
-		self.validate().ok()?;
-		FrozenLeafIdentity::read(&self.path).ok()
+		self.hold_current().ok().map(|guard| guard.identity())
+	}
+
+	#[cfg(windows)]
+	fn hold_current(&self) -> Result<WindowsSourceReadGuard, InventoryError> {
+		let guard =
+			WindowsSourceReadGuard::open(&self.path).map_err(|_| InventoryError::StaleBank)?;
+		let held_root = guard
+			.ancestor_identity(self.root.path())
+			.map_err(|_| InventoryError::StaleBank)?;
+		if DirectoryIdentity::from_windows(held_root) != self.root.identity() {
+			return Err(InventoryError::StaleBank);
+		}
+		Ok(guard)
 	}
 
 	#[cfg(not(windows))]
@@ -113,6 +127,16 @@ impl FrozenBankAuthority {
 		self.authority.path()
 	}
 
+	#[cfg(windows)]
+	pub(crate) fn hold_current(&self) -> Result<WindowsSourceReadGuard, InventoryError> {
+		let guard = self.authority.hold_current()?;
+		if Some(guard.identity()) != self.identity {
+			return Err(InventoryError::StaleBank);
+		}
+		Ok(guard)
+	}
+
+	#[cfg(any(not(windows), test))]
 	pub(crate) fn validate(&self) -> Result<(), InventoryError> {
 		self.identity
 			.filter(|identity| self.authority.frozen_leaf_identity() == Some(*identity))
@@ -138,11 +162,17 @@ pub(super) struct DirectoryIdentity {
 impl DirectoryIdentity {
 	#[cfg(windows)]
 	pub(super) fn read(path: &Path) -> Option<Self> {
-		let identity = WindowsDirectoryIdentity::read(path).ok()?;
-		Some(Self {
+		WindowsDirectoryIdentity::read(path)
+			.ok()
+			.map(Self::from_windows)
+	}
+
+	#[cfg(windows)]
+	fn from_windows(identity: WindowsDirectoryIdentity) -> Self {
+		Self {
 			volume: identity.volume_serial(),
 			file_id: identity.file_id(),
-		})
+		}
 	}
 
 	#[cfg(not(windows))]

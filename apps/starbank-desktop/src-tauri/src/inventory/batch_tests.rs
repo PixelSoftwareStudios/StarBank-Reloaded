@@ -114,3 +114,48 @@ fn frozen_leaf_detects_a_different_file_at_the_same_path() -> io::Result<()> {
 	));
 	Ok(())
 }
+
+#[cfg(windows)]
+#[test]
+fn frozen_batch_refuses_a_replaced_root_even_when_the_bank_identity_survives() -> io::Result<()> {
+	use starbank_fs::{WindowsDirectoryIdentity, WindowsSourceReadGuard};
+
+	let fixture = tempfile::tempdir()?;
+	let path = fixture.path().canonicalize()?;
+	let root = path.join("Collection");
+	let moved = path.join("Original collection");
+	let leaf = "Fixture.SC2Bank";
+	let bank = root.join(leaf);
+	let bytes = b"<Bank/>";
+	write(&root, leaf, bytes)?;
+	let original_root = WindowsDirectoryIdentity::read(&root).map_err(io::Error::other)?;
+	let plan = scan_batch_fixture(&root).expect("freeze the authorized bank and root");
+	let [member] = plan.members.as_slice() else {
+		panic!("expected one frozen batch member");
+	};
+	let original_bank = member
+		.authority
+		.hold_current()
+		.expect("original root is authorized")
+		.identity();
+
+	fs::rename(&root, &moved)?;
+	fs::create_dir(&root)?;
+	fs::rename(moved.join(leaf), &bank)?;
+	let held = WindowsSourceReadGuard::open(&bank).map_err(io::Error::other)?;
+	assert_eq!(
+		held.identity(),
+		original_bank,
+		"the same bank retained its file ID"
+	);
+	assert_ne!(
+		held.ancestor_identity(&root).map_err(io::Error::other)?,
+		original_root
+	);
+	assert!(matches!(
+		member.authority.hold_current(),
+		Err(InventoryError::StaleBank)
+	));
+	assert_eq!(fs::read(&bank)?, bytes);
+	Ok(())
+}

@@ -4,6 +4,11 @@ import { resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import init, { WasmBankEngine } from "../src/generated/starbank_wasm.js";
+import {
+  batchBackupCapabilityCases,
+  createBatchCapabilityReply,
+  verifyBatchBackupCapability,
+} from "./batch-backup-capability.mjs";
 import { verifyBatchBackupReview } from "./batch-backup-review.mjs";
 import {
   clipboardBank,
@@ -199,6 +204,7 @@ function createBridge(
   copyCapability,
   sourceBank = initialBank,
   profileImport,
+  batchCapability,
 ) {
   const calls = [];
   const unexpected = [];
@@ -416,6 +422,15 @@ function createBridge(
         return { value: [] };
       case "can_export_bank":
         return { value: copyCapability === undefined };
+      case "batch_backup_capability":
+        return (
+          batchCapability ?? {
+            value:
+              copyCapability === undefined
+                ? "managed_and_adjacent"
+                : "unavailable",
+          }
+        );
       case "can_create_bank_copy":
         return copyCapability ?? { value: true };
       case "can_reveal_bank":
@@ -738,6 +753,8 @@ async function bindRenderer(page, bridge) {
         if (changingWidth) window.fixtureWidthRequests += 1;
         if (changingFilter) window.fixtureFilterRequests += 1;
         if (changingPresentation) window.fixturePresentationRequests += 1;
+        if (command === "batch_backup_capability")
+          window.fixtureBatchCapabilityRequested = true;
         const reply = await window.invokeDesktopFixture(
           command,
           binary ? Array.from(args) : args,
@@ -749,6 +766,8 @@ async function bindRenderer(page, bridge) {
           window.fixtureNavigationReplies += 1;
         if (command === "can_create_bank_copy")
           window.fixtureCopyCapabilityReplied = true;
+        if (command === "batch_backup_capability")
+          window.fixtureBatchCapabilityReplied = true;
         if (command === "save_bank_as")
           window.fixtureSaveAsReplies = (window.fixtureSaveAsReplies ?? 0) + 1;
         if (command === "complete_window_close")
@@ -1850,7 +1869,11 @@ async function verifyRenderer(
   canOverwrite,
   openRecovery = false,
   copyCapability,
+  batchCapabilityCase,
 ) {
+  const batchCapabilityReply = batchCapabilityCase
+    ? createBatchCapabilityReply(batchCapabilityCase)
+    : undefined;
   const nativeClipboard = openRecovery === "clipboard_native";
   const clipboardMode =
     openRecovery === "clipboard_absent"
@@ -1903,6 +1926,7 @@ async function verifyRenderer(
             ? clipboardBank
             : initialBank),
       profileImport,
+      batchCapabilityReply?.reply,
     );
     if (openRecovery === "visibility_filters")
       bridge.presentInventoryFilterExamples();
@@ -1910,6 +1934,21 @@ async function verifyRenderer(
       await configureDesktopClipboard(page, clipboardMode ?? "denied");
     await bindRenderer(page, bridge);
     await page.goto(origin);
+    if (batchCapabilityCase) {
+      await verifyBatchBackupCapability(
+        page,
+        bridge,
+        batchCapabilityCase,
+        batchCapabilityReply,
+      );
+      assert.deepEqual(bridge.unexpected, []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(rejected, []);
+      console.log(
+        `Chromium ${browser.version()} desktop renderer verified mocked batch placement capability ${JSON.stringify(batchCapabilityCase)} independently of legacy export. Native Windows activation remains unqualified.`,
+      );
+      return;
+    }
     if (profileImport) {
       await verifyDesktopProfileImport(page, engine, bridge, profileImport);
       assert.deepEqual(bridge.unexpected, []);
@@ -2075,6 +2114,15 @@ try {
   await verifyRenderer(browser, false, "clipboard_absent");
   await verifyRenderer(browser, false, "clipboard_denied");
   await verifyRenderer(browser, false, "clipboard_native");
+  for (const capability of batchBackupCapabilityCases) {
+    await verifyRenderer(
+      browser,
+      false,
+      undefined,
+      { value: true },
+      capability,
+    );
+  }
   for (const capability of [
     { value: true },
     { value: false },

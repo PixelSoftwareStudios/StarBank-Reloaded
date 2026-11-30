@@ -5,10 +5,43 @@ import {
   canCreateBankCopy,
   canExportBank,
   canRevealBank,
+  readBatchBackupCapability,
 } from "../src/transport.ts";
 
 beforeEach(() => {
   globalThis.window = {};
+});
+
+test("batch backup accepts only closed native placement capabilities", async () => {
+  for (const value of [
+    "unavailable",
+    "adjacent_only",
+    "managed_and_adjacent",
+  ]) {
+    mockIPC((command, args) => {
+      assert.equal(command, "batch_backup_capability");
+      assert.deepEqual(args, {});
+      return value;
+    });
+    assert.equal(await readBatchBackupCapability(), value);
+  }
+  for (const value of [
+    null,
+    undefined,
+    true,
+    false,
+    "managed",
+    "",
+    0,
+    {},
+    [],
+  ]) {
+    mockIPC(() => value);
+    await assert.rejects(
+      readBatchBackupCapability(),
+      /invalid desktop response/,
+    );
+  }
 });
 afterEach(() => {
   clearMocks();
@@ -41,4 +74,8 @@ test("unavailable native capability checks remain rejected", async () => {
   await assert.rejects(canCreateBankCopy(), (error) => error === failure);
   await assert.rejects(canExportBank(), (error) => error === failure);
   await assert.rejects(canRevealBank(), (error) => error === failure);
+  await assert.rejects(
+    readBatchBackupCapability(),
+    (error) => error === failure,
+  );
 });

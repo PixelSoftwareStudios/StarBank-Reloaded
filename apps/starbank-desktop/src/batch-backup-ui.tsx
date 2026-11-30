@@ -6,7 +6,11 @@ import {
   menuItemClasses,
 } from "starbank-ui/controls";
 import { BatchBackupReviewDetails } from "./batch-backup-review";
-import type { BatchBackupReview, BatchBackupReviewTarget } from "./transport";
+import type {
+  BatchBackupCapability,
+  BatchBackupReview,
+  BatchBackupReviewTarget,
+} from "./transport";
 
 export type BackupScope = { kind: "all" } | { kind: "map"; id: string };
 export type BackupPlacement = "managed" | "adjacent";
@@ -43,7 +47,7 @@ export type BackupAvailability =
 
 interface BatchBackupToolsProps {
   availability: BackupAvailability;
-  initialPlacement?: BackupPlacement;
+  capability: BatchBackupCapability;
   onResignExternal?: () => void;
   onReviewWriteRecovery?: () => void;
   externalSigningUnavailable?: string;
@@ -294,7 +298,7 @@ function Report({
 
 export function BatchBackupTools({
   availability,
-  initialPlacement = "managed",
+  capability,
   onResignExternal,
   onReviewWriteRecovery,
   externalSigningUnavailable,
@@ -312,10 +316,20 @@ export function BatchBackupTools({
   const cancelPending = useRef(false);
   const generation = useRef(0);
   const [state, setState] = useState<DialogState>({ kind: "closed" });
-  const [placement, setPlacement] = useState<BackupPlacement>(initialPlacement);
-  const ready = availability.kind === "ready";
-  const selectedMap = ready ? availability.selectedMap : undefined;
-  const blockedMessage = ready ? undefined : availability.reason;
+  const [chosenPlacement, setPlacement] = useState<BackupPlacement>("managed");
+  const placement =
+    capability === "adjacent_only" ? "adjacent" : chosenPlacement;
+  const ready = availability.kind === "ready" && capability !== "unavailable";
+  const selectedMap =
+    availability.kind === "ready" && ready
+      ? availability.selectedMap
+      : undefined;
+  const blockedMessage =
+    availability.kind === "unavailable"
+      ? availability.reason
+      : capability === "unavailable"
+        ? "Batch backup is unavailable on this platform."
+        : undefined;
   const toolsDescription = blockedMessage
     ? `${availabilityId} ${mapRepairDescriptionId}`
     : mapRepairDescriptionId;
@@ -342,7 +356,7 @@ export function BatchBackupTools({
 
   function choose(scope: BackupScope, name: string) {
     if (!ready || active.current) return;
-    setPlacement(initialPlacement);
+    setPlacement(capability === "adjacent_only" ? "adjacent" : "managed");
     setState({ kind: "placement", scope, name });
   }
 
@@ -522,15 +536,19 @@ export function BatchBackupTools({
               <select
                 className={batchControlClasses}
                 value={placement}
-                onChange={(event) =>
-                  setPlacement(
-                    event.currentTarget.value === "adjacent"
-                      ? "adjacent"
-                      : "managed",
+                onChange={(event) => {
+                  const value = event.currentTarget.value;
+                  if (
+                    value === "adjacent" ||
+                    (value === "managed" &&
+                      capability === "managed_and_adjacent")
                   )
-                }
+                    setPlacement(value);
+                }}
               >
-                <option value="managed">Managed backups</option>
+                {capability === "managed_and_adjacent" && (
+                  <option value="managed">Managed backups</option>
+                )}
                 <option value="adjacent">Next to the bank files</option>
               </select>
             </label>

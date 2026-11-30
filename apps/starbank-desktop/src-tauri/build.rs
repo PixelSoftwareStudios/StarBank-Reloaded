@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			"use_default_backup_location",
 			"set_backup_retention",
 			"review_backup_retention",
+			"batch_backup_capability",
 			"create_batch_backup",
 			"cancel_batch_backup",
 			"review_batch_backup",

@@ -37,6 +37,7 @@
     "allow-use-default-backup-location",
     "allow-set-backup-retention",
     "allow-review-backup-retention",
+    "allow-batch-backup-capability",
     "allow-create-batch-backup",
     "allow-cancel-batch-backup",
     "allow-review-batch-backup",
