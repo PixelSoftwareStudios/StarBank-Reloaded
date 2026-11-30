@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import type { EngineDiff } from "../engine/protocol";
 import { type MapContext, MapContextDetails } from "../inventory/map-context";
 import type { AppSettings } from "../settings/settings";
@@ -676,7 +677,8 @@ export function BankEditor({
               event.target instanceof HTMLButtonElement &&
               event.target.getAttribute("role") === "tab"
             ) {
-              setTabbingBackOut(true);
+              // Commit before the browser performs its default focus traversal.
+              flushSync(() => setTabbingBackOut(true));
             }
             // Radix activates the tab from keydown. Its native button click can
             // otherwise activate the newly focused dialog button.
