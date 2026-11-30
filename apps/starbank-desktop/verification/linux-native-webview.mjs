@@ -63,6 +63,7 @@ import {
   verifySidebarLayout,
   verifySidebarPointerLayout,
 } from "./linux-sidebar-layout.mjs";
+import { verifyHeaderTooltips } from "./linux-tooltips.mjs";
 
 const loopback = "127.0.0.1";
 const commandTimeout = 5_000;
@@ -557,6 +558,12 @@ async function verifyEditor(
     waitFor,
     controls: editorControls(command),
     expectedPath: firstPath,
+    assertInputsUnchanged,
+  });
+  await verifyHeaderTooltips({
+    command,
+    waitFor,
+    controls: editorControls(command),
     assertInputsUnchanged,
   });
   await clickTab("Raw View");
