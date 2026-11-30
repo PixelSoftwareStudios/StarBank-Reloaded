@@ -13,6 +13,7 @@ import {
   verifyLocalImports,
 } from "./local-bank-library.mjs";
 import { verifyNumericCaret } from "./numeric-caret.mjs";
+import { verifyOpenReadFailure } from "./open-read-failure.mjs";
 import { verifyAcceptedOpenRecovery } from "./open-recovery.mjs";
 import { verifyRawSyntaxDiagnostics } from "./raw-syntax-diagnostics.mjs";
 import { verifySaveMenu } from "./save-menu.mjs";
@@ -581,6 +582,7 @@ async function verify(name) {
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
     await verifyAcceptedOpenRecovery(browser, server.url, bankPicker, viewport);
+    await verifyOpenReadFailure(browser, server.url, bankPicker, viewport);
     if (name === "chromium")
       await verifyTouchMenus(browser, server.url, bankPicker);
     const bulkDraftPage = await context.newPage();
