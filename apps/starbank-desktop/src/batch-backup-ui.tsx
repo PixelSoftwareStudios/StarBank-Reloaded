@@ -62,6 +62,8 @@ type DialogState =
   | { kind: "failed"; message: string };
 
 const REPORT_PAGE_SIZE = 60;
+const MAP_REPAIR_UNAVAILABLE =
+  "Map repair is unavailable until archive writes are qualified.";
 const batchControlClasses = `rounded-[0.3rem] border border-line bg-field px-2 py-[0.35rem] text-ink ${focusOutlineClasses}`;
 const batchButtonClasses = `${batchControlClasses} disabled:cursor-not-allowed disabled:opacity-55`;
 const reportCellClasses =
@@ -302,6 +304,7 @@ export function BatchBackupTools({
 }: BatchBackupToolsProps) {
   const titleId = useId();
   const availabilityId = useId();
+  const mapRepairDescriptionId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -313,6 +316,9 @@ export function BatchBackupTools({
   const ready = availability.kind === "ready";
   const selectedMap = ready ? availability.selectedMap : undefined;
   const blockedMessage = ready ? undefined : availability.reason;
+  const toolsDescription = blockedMessage
+    ? `${availabilityId} ${mapRepairDescriptionId}`
+    : mapRepairDescriptionId;
   const chooseCurrentScope =
     state.kind === "placement" &&
     (state.scope.kind === "all" || state.scope.id === selectedMap?.id);
@@ -404,7 +410,7 @@ export function BatchBackupTools({
         <Dropdown.Root modal={false}>
           <ToolsMenuTrigger
             ref={trigger}
-            descriptionId={blockedMessage ? availabilityId : undefined}
+            descriptionId={toolsDescription}
             disabled={dialogOpen}
           />
           <Dropdown.Portal>
@@ -420,7 +426,11 @@ export function BatchBackupTools({
                   {blockedMessage}
                 </p>
               )}
-              <Dropdown.Item className={menuItemClasses} disabled>
+              <Dropdown.Item
+                className={menuItemClasses}
+                aria-describedby={mapRepairDescriptionId}
+                disabled
+              >
                 Unprotect external map file…
               </Dropdown.Item>
               <Dropdown.Item
@@ -461,7 +471,7 @@ export function BatchBackupTools({
                 </Dropdown.Item>
               )}
               <p className="px-2 py-[0.3rem] text-[0.8125rem] text-muted">
-                Map repair is unavailable until archive writes are qualified.
+                {MAP_REPAIR_UNAVAILABLE}
               </p>
               {externalSigningUnavailable && (
                 <p className="px-2 py-[0.3rem] text-[0.8125rem] text-muted">
@@ -481,6 +491,9 @@ export function BatchBackupTools({
             {blockedMessage}
           </span>
         )}
+        <span className="sr-only" id={mapRepairDescriptionId}>
+          {MAP_REPAIR_UNAVAILABLE}
+        </span>
       </span>
 
       <dialog

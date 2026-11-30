@@ -979,19 +979,59 @@ async function verifyInventoryRecovery(page, bridge) {
   await button(page, "Apply edits").click();
 }
 
+const mapRepairReason =
+  "Map repair is unavailable until archive writes are qualified.";
+
+function descriptions(control) {
+  return control.evaluate((element) =>
+    (element.getAttribute("aria-describedby") ?? "")
+      .split(/\s+/u)
+      .filter(Boolean)
+      .map(
+        (id) => element.ownerDocument.getElementById(id)?.textContent ?? null,
+      ),
+  );
+}
+
 async function verifyToolsMenu(page) {
   const tools = button(page, "Tools");
+  const help = page.getByRole("tooltip", { name: "Open bank and map tools" });
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Escape");
+  await help.waitFor({ state: "detached" });
+  assert.deepEqual(await descriptions(tools), [mapRepairReason]);
+  await tools.hover();
+  await help.waitFor({ state: "attached" });
+  assert.deepEqual(await descriptions(tools), [
+    mapRepairReason,
+    "Open bank and map tools",
+  ]);
+
   await tools.press("Enter");
   const menu = page.getByRole("menu");
-  await menu
-    .getByRole("menuitem", { name: "Re-sign external bank…", exact: true })
-    .waitFor();
+  const external = menu.getByRole("menuitem", {
+    name: "Re-sign external bank…",
+    exact: true,
+  });
+  await external.waitFor();
+  const mapRepair = menu.getByRole("menuitem", {
+    name: "Unprotect external map file…",
+    exact: true,
+  });
+  await menu.getByText(mapRepairReason, { exact: true }).waitFor();
+  assert(await mapRepair.isDisabled());
+  assert.deepEqual(await descriptions(mapRepair), [mapRepairReason]);
+  await help.waitFor({ state: "detached" });
+  assert.deepEqual(await descriptions(tools), [mapRepairReason]);
+  await page.keyboard.press("Home");
+  await external.and(page.locator(":focus")).waitFor();
   await menu
     .getByRole("menuitem", { name: "Back up all bank files", exact: true })
     .waitFor();
   await page.keyboard.press("Escape");
   await menu.waitFor({ state: "hidden" });
   await tools.and(page.locator(":focus")).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
 }
 
 async function verifyBackupCopy(page, bridge, canOverwrite) {
@@ -1745,7 +1785,12 @@ async function verifyCreateOnlyRenderer(page, bridge, canCreateCopy) {
   await menu.waitFor({ state: "hidden" });
   await saveOptions.and(page.locator(":focus")).waitFor();
 
-  await button(page, "Tools").press("Enter");
+  const tools = button(page, "Tools");
+  assert.deepEqual(await descriptions(tools), [
+    "Batch backup is unavailable on this platform.",
+    mapRepairReason,
+  ]);
+  await tools.press("Enter");
   const toolsMenu = page.getByRole("menu");
   const external = toolsMenu.getByRole("menuitem", {
     name: "Re-sign external bank…",
