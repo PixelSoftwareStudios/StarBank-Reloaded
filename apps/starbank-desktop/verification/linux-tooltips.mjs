@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
+import {
+  focusGtkMainWindow,
+  pressGtkMainWindowShiftTab,
+} from "./linux-gtk-dialog.mjs";
 
 const header = ".document-editor .editor-open-actions";
 const tooltipSelector = '.editor-tooltip[role="tooltip"]';
 const selectedTable = 'button[role="tab"][aria-selected="true"]';
 const queueSelector = 'aside[aria-label="File open requests"]';
 const tabKey = "\uE004";
-const shiftKey = "\uE008";
 const tabLimit = 24;
 const tolerance = 1;
 const revealHelp = "Reveal the open bank in the file manager";
@@ -24,17 +27,15 @@ export async function verifyHeaderTooltips({
   assertInputsUnchanged,
 }) {
   const { evaluate, clickTab, hasHistory } = controls;
-  const pressTab = (backwards = false) =>
+  const pressTab = () =>
     command("/actions", "POST", {
       actions: [
         {
           type: "key",
           id: "header-tooltip-keyboard",
           actions: [
-            ...(backwards ? [{ type: "keyDown", value: shiftKey }] : []),
             { type: "keyDown", value: tabKey },
             { type: "keyUp", value: tabKey },
-            ...(backwards ? [{ type: "keyUp", value: shiftKey }] : []),
           ],
         },
       ],
@@ -155,6 +156,7 @@ export async function verifyHeaderTooltips({
   await assertInputsUnchanged();
   const errors = [];
   try {
+    const window = await focusGtkMainWindow();
     for (const item of cases) {
       await clickTab("Table View");
       const outside = await waitFor(
@@ -181,7 +183,7 @@ export async function verifyHeaderTooltips({
         !(await readTarget(item.name)).focused && step < tabLimit;
         step++
       )
-        await pressTab(true);
+        await pressGtkMainWindowShiftTab(window);
       assert(
         (await readTarget(item.name)).focused,
         `Reverse Tab did not reach ${item.name}.`,

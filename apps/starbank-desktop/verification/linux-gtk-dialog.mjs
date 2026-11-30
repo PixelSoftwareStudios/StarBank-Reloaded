@@ -309,6 +309,33 @@ export function focusGtkMainWindow() {
   return focusDialog(mainWindowTitle);
 }
 
+/** Sends one complete X11 Shift+Tab chord to the already focused fixture window. */
+export async function pressGtkMainWindowShiftTab(window) {
+  assert.equal(process.platform, "linux", "GTK input checks require Linux.");
+  assert(process.env.DISPLAY, "Run the GTK input check under Xvfb.");
+  assert.match(
+    window,
+    /^[1-9][0-9]*$/,
+    "Expected the fixture's main X11 window.",
+  );
+  assert.equal(await xdotool(["getwindowname", window]), mainWindowTitle);
+  await requireFocus(window);
+  try {
+    // With no window argument, xdotool uses XTEST on the focused window.
+    await xdotool(["key", "--clearmodifiers", "Shift_L+Tab"]);
+  } catch (shortcutError) {
+    try {
+      await xdotool(["keyup", "Tab", "Shift_L"]);
+    } catch (releaseError) {
+      throw new AggregateError(
+        [shortcutError, releaseError],
+        "GTK Shift+Tab input failed, and emergency key release also failed.",
+      );
+    }
+    throw shortcutError;
+  }
+}
+
 /** Sends ICCCM WM_DELETE_WINDOW to this fixture's exact main X11 window. */
 export async function requestGtkWindowClose(sender, expectedWindow) {
   const window = await focusDialog(mainWindowTitle);

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { focusGtkMainWindow } from "./linux-gtk-dialog.mjs";
+import {
+  focusGtkMainWindow,
+  pressGtkMainWindowShiftTab,
+} from "./linux-gtk-dialog.mjs";
 
 const run = promisify(execFile);
 const title = "StarBank Reloaded";
@@ -16,8 +19,6 @@ const tabLimit = 24;
 const focusTraceSlot = "__starbankNativeLayoutFocusTrace";
 // Four key events and normally two focus events per reverse-Tab chord.
 const focusEventLimit = tabLimit * 6 + 32;
-const tabKey = "\uE004";
-const shiftKey = "\uE008";
 const homeKey = "\uE011";
 const endKey = "\uE010";
 const rightKey = "\uE014";
@@ -158,7 +159,7 @@ export async function verifyNativeLayout({
       traceUnavailable = true;
     }
   }
-  async function press(key, backwards = false) {
+  async function press(key) {
     try {
       await command("/actions", "POST", {
         actions: [
@@ -166,10 +167,8 @@ export async function verifyNativeLayout({
             type: "key",
             id: "native-layout-keyboard",
             actions: [
-              ...(backwards ? [{ type: "keyDown", value: shiftKey }] : []),
               { type: "keyDown", value: key },
               { type: "keyUp", value: key },
-              ...(backwards ? [{ type: "keyUp", value: shiftKey }] : []),
             ],
           },
         ],
@@ -177,7 +176,7 @@ export async function verifyNativeLayout({
     } finally {
       await recordFocus({
         key: `U+${key.charCodeAt(0).toString(16).toUpperCase()}`,
-        shift: backwards,
+        shift: false,
       });
     }
   }
@@ -330,8 +329,17 @@ export async function verifyNativeLayout({
     } finally {
       await recordFocus("Table View click");
     }
-    for (let step = 0; !(await readLayout()).focused && step < tabLimit; step++)
-      await press(tabKey, true);
+    for (
+      let step = 0;
+      !(await readLayout()).focused && step < tabLimit;
+      step++
+    ) {
+      try {
+        await pressGtkMainWindowShiftTab(window);
+      } finally {
+        await recordFocus({ key: "Tab", shift: true, transport: "X11" });
+      }
+    }
     assert(
       (await readLayout()).focused,
       "Reverse Tab did not reach the breadcrumb scroll group.",
