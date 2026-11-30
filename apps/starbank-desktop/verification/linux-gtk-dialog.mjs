@@ -4,6 +4,11 @@ import { lstat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import {
+  nativePointerPoint,
+  parseX11Geometry,
+  parseX11Pointer,
+} from "./linux-native-coordinates.mjs";
 
 const run = promisify(execFile);
 const exportTitle = "Export bank copy";
@@ -307,6 +312,119 @@ export async function cancelGtkSaveAsOnOpen() {
 /** Focuses this fixture's exact main X11 window before accessibility checks. */
 export function focusGtkMainWindow() {
   return focusDialog(mainWindowTitle);
+}
+
+async function requireMainWindow(window) {
+  assert.equal(process.platform, "linux", "Native input checks require Linux.");
+  assert(
+    process.env.DISPLAY && !process.env.WAYLAND_DISPLAY,
+    "Native input requires the isolated X11 display.",
+  );
+  assert.match(window, /^[1-9][0-9]*$/);
+  assert.equal(
+    await xdotool([
+      "search",
+      "--onlyvisible",
+      "--name",
+      titlePattern(mainWindowTitle),
+    ]),
+    window,
+  );
+  assert.equal(await xdotool(["getwindowname", window]), mainWindowTitle);
+  await requireFocus(window);
+}
+
+async function admittedPoint(window, viewport, point) {
+  await requireMainWindow(window);
+  const geometry = parseX11Geometry(
+    await xdotool(["getwindowgeometry", "--shell", window]),
+    window,
+  );
+  return {
+    geometry,
+    translated: nativePointerPoint(viewport, geometry, point),
+  };
+}
+
+async function requirePointer(window, translated) {
+  const pointer = parseX11Pointer(
+    await xdotool(["getmouselocation", "--shell"]),
+  );
+  assert.equal(pointer.x, translated.rootX);
+  assert.equal(pointer.y, translated.rootY);
+  assert.equal(pointer.screen, translated.screen);
+  assert.equal(
+    pointer.window,
+    window,
+    "The physical pointer must belong to the owned main window.",
+  );
+}
+
+/** Move the X11 pointer, refusing scaled/decorated or rebound window coordinates. */
+export async function moveGtkMainWindowPointer(window, viewport, point) {
+  const before = await admittedPoint(window, viewport, point);
+  const prior = parseX11Pointer(await xdotool(["getmouselocation", "--shell"]));
+  await xdotool([
+    "mousemove",
+    "--window",
+    window,
+    String(point.x),
+    String(point.y),
+  ]);
+  assert.deepEqual(await admittedPoint(window, viewport, point), before);
+  await requirePointer(window, before.translated);
+  return {
+    moved:
+      prior.x !== before.translated.rootX ||
+      prior.y !== before.translated.rootY ||
+      prior.screen !== before.translated.screen,
+  };
+}
+
+/** Release only the fixture's primary button after a failed complete click. */
+export async function releaseGtkMainWindowPrimary(window) {
+  await requireMainWindow(window);
+  await xdotool(["mouseup", "1"]);
+}
+
+/** A single complete XTEST click at the already verified physical pointer. */
+export async function clickGtkMainWindowPrimary(window, viewport, point) {
+  const before = await admittedPoint(window, viewport, point);
+  await requirePointer(window, before.translated);
+  try {
+    // A fresh invocation without --window or a window stack uses XTEST.
+    await xdotool(["click", "--clearmodifiers", "1"]);
+    assert.deepEqual(await admittedPoint(window, viewport, point), before);
+    await requirePointer(window, before.translated);
+  } catch (clickError) {
+    try {
+      await releaseGtkMainWindowPrimary(window);
+    } catch (releaseError) {
+      throw new AggregateError(
+        [clickError, releaseError],
+        "Native click and emergency release failed.",
+      );
+    }
+    throw clickError;
+  }
+}
+
+/** Complete native forward Tab, preserving the same key as the WebDriver case. */
+export async function pressGtkMainWindowTab(window) {
+  await requireMainWindow(window);
+  try {
+    await xdotool(["key", "--clearmodifiers", "Tab"]);
+  } catch (keyError) {
+    try {
+      await xdotool(["keyup", "Tab"]);
+    } catch (releaseError) {
+      throw new AggregateError(
+        [keyError, releaseError],
+        "Native Tab and emergency release failed.",
+      );
+    }
+    throw keyError;
+  }
 }
 
 /** Sends one complete X11 Shift+Tab chord to the already focused fixture window. */

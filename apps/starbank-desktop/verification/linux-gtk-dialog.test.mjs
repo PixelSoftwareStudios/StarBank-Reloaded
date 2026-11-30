@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { waitForWindowGone } from "./linux-gtk-dialog.mjs";
+import {
+  nativePointerPoint,
+  parseX11Geometry,
+  parseX11Pointer,
+} from "./linux-native-coordinates.mjs";
 
 const title = "StarBank Reloaded";
 const args = ["search", "--name", "^StarBank Reloaded$"];
@@ -153,4 +158,117 @@ test("unrelated commands, errors and incomplete results remain fatal", async () 
     assert.equal(attempts, 1);
     assert.deepEqual(clock.paused, []);
   }
+});
+
+const fixtureWindow = "2097155";
+const nativeGeometry = {
+  window: fixtureWindow,
+  x: -42,
+  y: 17,
+  width: 850,
+  height: 500,
+  screen: 1,
+};
+const viewport = {
+  width: 850,
+  height: 500,
+  devicePixelRatio: 1,
+  scale: 1,
+  offsetLeft: 0,
+  offsetTop: 0,
+};
+const geometryReceipt =
+  "WINDOW=2097155\nX=-42\nY=17\nWIDTH=850\nHEIGHT=500\nSCREEN=1";
+const pointerReceipt = "X=383\nY=267\nSCREEN=1\nWINDOW=2097155";
+
+test("only complete X11 receipts admit the expected window and native geometry", () => {
+  assert.deepEqual(
+    parseX11Geometry(geometryReceipt, fixtureWindow),
+    nativeGeometry,
+  );
+  assert.deepEqual(parseX11Pointer(pointerReceipt), {
+    window: fixtureWindow,
+    x: 383,
+    y: 267,
+    screen: 1,
+  });
+  assert.equal(
+    parseX11Pointer(pointerReceipt.replace("WINDOW=2097155", "WINDOW=0"))
+      .window,
+    "0",
+  );
+  assert.throws(() => parseX11Geometry(geometryReceipt, "2097156"));
+  for (const invalid of [
+    geometryReceipt.replace("WIDTH=850\n", ""),
+    geometryReceipt.replace("HEIGHT=500", "HEIGHT=0"),
+    geometryReceipt.replace("SCREEN=1", "SCREEN=-1"),
+    geometryReceipt.replace("X=-42", "X=9007199254740992"),
+    geometryReceipt.replace("Y=17", "Y=17.5"),
+    geometryReceipt.replace("SCREEN=1", "X=-42"),
+    geometryReceipt.replace("SCREEN=1", "UNEXPECTED=7"),
+  ]) {
+    assert.throws(() => parseX11Geometry(invalid, fixtureWindow));
+  }
+  for (const invalid of [
+    pointerReceipt.replace("SCREEN=1\n", ""),
+    pointerReceipt.replace("WINDOW=2097155", "WINDOW=-1"),
+    pointerReceipt.replace("Y=267", "Y=NaN"),
+    pointerReceipt.replace("Y=267", "SCREEN=1"),
+    pointerReceipt.replace("Y=267", "WIDTH=850"),
+  ]) {
+    assert.throws(() => parseX11Pointer(invalid));
+  }
+});
+
+test("CSS points use exact one-to-one native pixels and the signed window origin", () => {
+  assert.deepEqual(
+    nativePointerPoint(viewport, nativeGeometry, { x: 425, y: 250 }),
+    { x: 425, y: 250, rootX: 383, rootY: 267, screen: 1 },
+  );
+  assert.deepEqual(
+    nativePointerPoint(
+      viewport,
+      { ...nativeGeometry, x: 0, y: 0 },
+      { x: 0, y: 0 },
+    ),
+    { x: 0, y: 0, rootX: 0, rootY: 0, screen: 1 },
+  );
+  assert.deepEqual(
+    nativePointerPoint(viewport, nativeGeometry, { x: 849, y: 499 }),
+    { x: 849, y: 499, rootX: 807, rootY: 516, screen: 1 },
+  );
+});
+
+test("ambiguous scaling and unsafe points are refused before X11 input", () => {
+  const inside = { x: 100, y: 100 };
+  for (const invalid of [
+    { ...viewport, width: 849 },
+    { ...viewport, height: 499 },
+    { ...viewport, devicePixelRatio: 2 },
+    { ...viewport, scale: 1.25 },
+    { ...viewport, offsetLeft: 0.5 },
+    { ...viewport, offsetTop: 1 },
+  ]) {
+    assert.throws(() => nativePointerPoint(invalid, nativeGeometry, inside));
+  }
+  for (const point of [
+    { x: -1, y: 0 },
+    { x: 850, y: 0 },
+    { x: 0, y: 500 },
+    { x: 5.5, y: 0 },
+    { x: 0, y: Number.NaN },
+    { x: Number.POSITIVE_INFINITY, y: 0 },
+  ]) {
+    assert.throws(() => nativePointerPoint(viewport, nativeGeometry, point));
+  }
+  assert.throws(() =>
+    nativePointerPoint(viewport, nativeGeometry, { x: 0, y: 0 }),
+  );
+  assert.throws(() =>
+    nativePointerPoint(
+      viewport,
+      { ...nativeGeometry, x: Number.MAX_SAFE_INTEGER },
+      inside,
+    ),
+  );
 });

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import {
+  clickGtkMainWindowPrimary,
   focusGtkMainWindow,
+  moveGtkMainWindowPointer,
   pressGtkMainWindowShiftTab,
+  pressGtkMainWindowTab,
+  releaseGtkMainWindowPrimary,
 } from "./linux-gtk-dialog.mjs";
 import { startNativeFocusTrace } from "./linux-native-focus-trace.mjs";
 
@@ -9,9 +13,9 @@ const header = ".document-editor .editor-open-actions";
 const tooltipSelector = '.editor-tooltip[role="tooltip"]';
 const selectedTable = 'button[role="tab"][aria-selected="true"]';
 const queueSelector = 'aside[aria-label="File open requests"]';
-const tabKey = "\uE004";
 const tabLimit = 24;
 const focusTraceSlot = "__starbankNativeTooltipFocusTrace";
+const pointerAckSlot = "__starbankNativeTooltipPointerAck";
 const tolerance = 1;
 const revealHelp = "Reveal the open bank in the file manager";
 const unavailableHelp = "Open in Folder is unavailable on this platform.";
@@ -22,6 +26,8 @@ const cases = [
 ];
 // The same total cap also bounds opt-in mouse/pointer diagnostics across all cases.
 const focusEventLimit = cases.length * tabLimit * 6 + 32;
+// Motion and primary down/up for two Table anchors and header/outside moves per case.
+const pointerEventLimit = cases.length * 16 + 16;
 
 /** Actual keyboard/hover help without activating header actions or a file manager. */
 export async function verifyHeaderTooltips({
@@ -30,7 +36,11 @@ export async function verifyHeaderTooltips({
   controls,
   assertInputsUnchanged,
 }) {
-  const { evaluate, clickTab, hasHistory } = controls;
+  const { evaluate, hasHistory } = controls;
+  let window;
+  let pointerAckStarted = false;
+  let pointerAckRequested = false;
+  let pointerFailure;
   let traceRequested = false;
   let traceUnavailable = false;
   const focusTrace = [];
@@ -47,32 +57,149 @@ export async function verifyHeaderTooltips({
       traceUnavailable = true;
     }
   }
-  const pressTab = () =>
-    command("/actions", "POST", {
-      actions: [
-        {
-          type: "key",
-          id: "header-tooltip-keyboard",
-          actions: [
-            { type: "keyDown", value: tabKey },
-            { type: "keyUp", value: tabKey },
-          ],
+  const pressTab = () => pressGtkMainWindowTab(window);
+  async function startPointerAck() {
+    pointerAckRequested = true;
+    pointerAckStarted = await evaluate(
+      `
+      const [slot, limit] = arguments;
+      if (Object.hasOwn(window, slot)) throw new Error('Pointer acknowledgement already exists.');
+      const types = ['mousemove', 'mousedown', 'mouseup'];
+      let sequence = 0, truncated = false, move, down, up;
+      function observe(event) {
+        if (!event.isTrusted) return;
+        if (sequence >= limit) { truncated = true; return; }
+        const button = event.target instanceof Element ? event.target.closest('button') : null;
+        const item = {event, sequence:++sequence, x:event.clientX, y:event.clientY,
+          button:event.button, buttons:event.buttons,
+          name:(button?.getAttribute('aria-label') || button?.textContent.trim() || '').slice(0,64),
+          modified:event.shiftKey || event.ctrlKey || event.altKey || event.metaKey};
+        if (event.type === 'mousemove') move = item;
+        else if (event.type === 'mousedown') down = item;
+        else up = item;
+      }
+      const detail = (item) => item ? {
+        sequence:item.sequence, x:item.x, y:item.y, button:item.button, buttons:item.buttons,
+        name:item.name, modified:item.modified, defaultPrevented:item.event.defaultPrevented,
+      } : null;
+      window[slot] = {
+        snapshot:() => ({sequence, truncated, move:detail(move), down:detail(down), up:detail(up)}),
+        stop:() => {for (const type of types) document.removeEventListener(type, observe, true); delete window[slot];},
+      };
+      for (const type of types) document.addEventListener(type, observe, true);
+      return true;`,
+      pointerAckSlot,
+      pointerEventLimit,
+    );
+    assert(pointerAckStarted);
+  }
+  async function readPointerAck() {
+    const value = await evaluate(
+      "return window[arguments[0]]?.snapshot() ?? null;",
+      pointerAckSlot,
+    );
+    assert(
+      value && !value.truncated,
+      "Trusted pointer acknowledgement is unavailable or exhausted.",
+    );
+    return value;
+  }
+  async function admitDomPoint(point, expectedName) {
+    const viewport = await evaluate(
+      `
+      const [point, name, header] = arguments;
+      const hit = document.elementFromPoint(point.x, point.y);
+      const button = hit?.closest('button');
+      if (!button || button.disabled || !document.hasFocus() || document.visibilityState !== 'visible') return null;
+      if ((button.getAttribute('aria-label') || button.textContent.trim()) !== name) return null;
+      if (name === 'Table View') {
+        if (button.getAttribute('role') !== 'tab' || button.getAttribute('aria-selected') !== 'true') return null;
+      } else if (!button.closest(header)) return null;
+      const bounds = button.getBoundingClientRect();
+      if (point.x !== Math.floor((bounds.left+bounds.right)/2) || point.y !== Math.floor((bounds.top+bounds.bottom)/2)) return null;
+      if (document.querySelector('dialog[open], [role="menu"], section[aria-label="Settings"]')) return null;
+      return {width:innerWidth, height:innerHeight, devicePixelRatio,
+        scale:visualViewport?.scale, offsetLeft:visualViewport?.offsetLeft, offsetTop:visualViewport?.offsetTop};`,
+      point,
+      expectedName,
+      header,
+    );
+    assert(
+      viewport,
+      `Expected the unchanged unobstructed ${expectedName} center.`,
+    );
+    return viewport;
+  }
+  function atPoint(event, point, expectedName) {
+    return (
+      event?.x === point.x &&
+      event.y === point.y &&
+      event.name === expectedName &&
+      !event.modified
+    );
+  }
+  async function move(point, expectedName) {
+    const viewport = await admitDomPoint(point, expectedName);
+    const before = await readPointerAck();
+    const { moved } = await moveGtkMainWindowPointer(window, viewport, point);
+    if (moved)
+      await waitFor(
+        `trusted pointer coordinates over ${expectedName}`,
+        async () => {
+          const ack = await readPointerAck();
+          return (
+            ack.move?.sequence > before.sequence &&
+            atPoint(ack.move, point, expectedName) &&
+            ack.move.buttons === 0
+          );
         },
-      ],
-    });
-  const move = ({ x, y }) =>
-    command("/actions", "POST", {
-      actions: [
-        {
-          type: "pointer",
-          id: "header-tooltip-mouse",
-          parameters: { pointerType: "mouse" },
-          actions: [
-            { type: "pointerMove", origin: "viewport", x, y, duration: 0 },
-          ],
+      );
+    // A no-distance move is admitted by the exact physical position receipt, not a new event.
+    await admitDomPoint(point, expectedName);
+  }
+  async function clickTable() {
+    const point = await waitFor(
+      "the unchanged selected Table center",
+      neutralPoint,
+    );
+    await move(point, "Table View");
+    const viewport = await admitDomPoint(point, "Table View");
+    const before = await readPointerAck();
+    await clickGtkMainWindowPrimary(window, viewport, point);
+    try {
+      await waitFor(
+        "complete trusted primary Table click and release",
+        async () => {
+          const ack = await readPointerAck();
+          return (
+            ack.down?.sequence > before.sequence &&
+            ack.up?.sequence > ack.down.sequence &&
+            atPoint(ack.down, point, "Table View") &&
+            atPoint(ack.up, point, "Table View") &&
+            ack.down.button === 0 &&
+            ack.down.buttons === 1 &&
+            ack.up.button === 0 &&
+            ack.up.buttons === 0
+          );
         },
-      ],
-    });
+      );
+      await waitFor(
+        "the Table trigger focused after the native click",
+        tableFocused,
+      );
+      await admitDomPoint(point, "Table View");
+    } catch (clickError) {
+      try {
+        await releaseGtkMainWindowPrimary(window);
+      } catch (releaseError) {
+        throw new AggregateError(
+          [clickError, releaseError],
+          "Table click acknowledgement and emergency release failed.",
+        );
+      }
+      throw clickError;
+    }
+  }
   const state = async () => ({
     ...(await evaluate(
       `const text = (s) => document.querySelector(s)?.textContent.trim() ?? null;
@@ -176,7 +303,8 @@ export async function verifyHeaderTooltips({
   await assertInputsUnchanged();
   const errors = [];
   try {
-    const window = await focusGtkMainWindow();
+    window = await focusGtkMainWindow();
+    await startPointerAck();
     traceRequested = true;
     try {
       traceUnavailable =
@@ -191,7 +319,7 @@ export async function verifyHeaderTooltips({
     }
     for (const item of cases) {
       try {
-        await clickTab("Table View");
+        await clickTable();
       } finally {
         await recordFocus({ case: item.name, action: "Table View click" });
       }
@@ -204,7 +332,7 @@ export async function verifyHeaderTooltips({
         action: "before neutral Table pointer move",
       });
       try {
-        await move(outside);
+        await move(outside, "Table View");
       } finally {
         await recordFocus({
           case: item.name,
@@ -258,7 +386,7 @@ export async function verifyHeaderTooltips({
           case: item.name,
           key: "Tab",
           shift: false,
-          transport: "WebDriver",
+          transport: "X11",
         });
       }
       await waitFor(`${item.name} tooltip dismissal on native blur`, () =>
@@ -273,14 +401,14 @@ export async function verifyHeaderTooltips({
           keyboard.id,
         ),
       );
-      await clickTab("Table View");
-      await move(outside);
+      await clickTable();
+      await move(outside, "Table View");
       await waitFor(
         "closed help after returning to the Table tab",
         allDismissed,
       );
       assert(await tableFocused());
-      await move((await readTarget(item.name)).point);
+      await move((await readTarget(item.name)).point, item.name);
       const hovered = await waitFor(`${item.name} pointer tooltip`, () =>
         readHelp(item.name),
       );
@@ -290,7 +418,7 @@ export async function verifyHeaderTooltips({
         "Hover must not move keyboard focus or activate the action.",
       );
       assertPlacement(hovered);
-      await move(outside);
+      await move(outside, "Table View");
       await waitFor(
         `${item.name} tooltip dismissal on outside pointer move`,
         allDismissed,
@@ -304,6 +432,13 @@ export async function verifyHeaderTooltips({
     }
   } catch (error) {
     errors.push(error);
+    if (pointerAckRequested) {
+      try {
+        pointerFailure = await readPointerAck();
+      } catch {
+        pointerFailure = { unavailable: true };
+      }
+    }
     await recordFocus("failure_before_cleanup");
   } finally {
     for (const cleanup of [
@@ -313,8 +448,11 @@ export async function verifyHeaderTooltips({
       },
       () => command("/actions", "DELETE"),
       async () => {
-        await clickTab("Table View");
-        await move(await waitFor("the cleanup Table tab target", neutralPoint));
+        await clickTable();
+        await move(
+          await waitFor("the cleanup Table tab target", neutralPoint),
+          "Table View",
+        );
         await waitFor(
           "all header help dismissed after verification",
           allDismissed,
@@ -323,6 +461,10 @@ export async function verifyHeaderTooltips({
       async () => {
         assert.deepEqual(await state(), before);
         await assertInputsUnchanged();
+      },
+      async () => {
+        if (pointerAckRequested)
+          await evaluate("window[arguments[0]]?.stop();", pointerAckSlot);
       },
       () => command("/actions", "DELETE"),
     ]) {
@@ -334,6 +476,10 @@ export async function verifyHeaderTooltips({
     }
   }
   if (errors.length) {
+    console.error(
+      "Native tooltip pointer acknowledgement:",
+      JSON.stringify(pointerFailure),
+    );
     console.error(
       "Native tooltip focus trace:",
       JSON.stringify({ unavailable: traceUnavailable, steps: focusTrace }),
