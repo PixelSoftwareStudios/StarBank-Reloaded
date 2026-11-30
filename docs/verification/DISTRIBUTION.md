@@ -108,6 +108,12 @@ After the bulk-input fix, the same headless macOS 14 arm64 sequence rebuilt and 
 
 The source executable before and after bundling and packaged executable each measured 16,216,912 bytes with SHA-256 `e61ee9ffdb8ae5c4f51d2c032cfe4593c9d11b34e1f2e8ce605befdf2be7af8b`. The exact three-file app total remained 16,222,194 bytes with unchanged plist/icon hashes. Receipt SHA-256: `273c4d2a9a8836535a713101a9bad24355c5f339ff0e755a54cc8a8416905956`. Later touch work changes only verification code and documentation. The retained app contains the bulk-input runtime; no app launch, installation, distribution signing, notarization or publication occurred.
 
+## Local optimized macOS app at `8ce46b6`
+
+The same headless, offline locked sequence rebuilt the optimized app with the legacy profile filename fix at `8ce46b6`. The retained executable and exact three-file app inventory were checked before replacement. Rust 1.100.0 completed in 35.82 seconds with three jobs; its fresh compiler artifact retained optimization level 3, debug assertions/test profile off and `custom-protocol`, `default`, `desktop` features. Node 24.22.3/Vite 8.3.8, unsigned existing-binary bundling with Tauri CLI 2.12.6 and the static ARM64 package verifier passed. Fifty existing RFD warnings remained.
+
+Source executables before and after bundling and the packaged payload each measured 16,216,576 bytes with SHA-256 `01f74f6f4b325d47cc2a9ab59557c4cb977a7adaa481e034e4faff7873f961cb`. The app's three files total 16,221,858 bytes; plist/icon hashes are unchanged. Receipt SHA-256: `87b92f404b49a2f39cbd135b596ce9506e7dd08e97f092bcfaa94bd1b40ae8a0`. This is a verified unsigned local package observation, not a performance-budget claim, app launch, installed-open test, distribution signing or notarization.
+
 ## Optional Linux file association
 
 For WP-16 / REQ-DIST-01, the Linux package now advertises `application/x-sc2bank` with a case-insensitive `.sc2bank` glob and `Exec=starbank-desktop %F`. Debian and RPM file maps include the single XML definition; RPM packaging remains unqualified. The package contains no MIME default files, generated association caches or maintainer hooks. Existing startup argument handling remains unchanged.
