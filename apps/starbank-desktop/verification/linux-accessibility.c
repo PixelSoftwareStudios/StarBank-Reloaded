@@ -17,7 +17,6 @@ enum {
 	MAX_CONTROL_NAME_BYTES = 64,
 	MAX_EXPECTED_TEXT_BYTES = 512,
 	MAX_DIAGNOSTIC_TEXT_BYTES = 160,
-	MAX_GTK_DIAGNOSTIC_CANDIDATES = 4,
 	PROBE_BUDGET_MS = 2500,
 	PROBE_WATCHDOG_SECONDS = 3,
 	RPC_TIMEOUT_MS = 400,
@@ -95,7 +94,6 @@ struct scan {
 	GVariant *entry;
 	GError *rpc_error;
 	const char *failure;
-	bool suppress_operation_trace;
 };
 
 #define PROBE_OPERATIONS(ENTRY) \
@@ -120,49 +118,7 @@ enum probe_operation { PROBE_OPERATIONS(OPERATION_ENUM) };
 #undef OPERATION_ENUM
 
 static atomic_int current_operation = CONNECT_SESSION;
-static atomic_bool backup_copy_diagnostics;
-static atomic_bool backup_copy_diagnostic_active;
-static atomic_uint diagnostic_scoped_visited;
-static atomic_uint diagnostic_last_role;
-static atomic_uint diagnostic_candidates;
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "The AT-SPI watchdog requires lock-free operation tracking.");
-_Static_assert(ATOMIC_BOOL_LOCK_FREE == 2, "The AT-SPI watchdog requires lock-free diagnostic selection.");
-
-// Signal-safe bounded numeric diagnostics; no allocation or stdio in the watchdog.
-static void write_diagnostic_number(unsigned value)
-{
-	char digits[sizeof(unsigned) * 3];
-	size_t length = 0;
-	do {
-		digits[length++] = (char)('0' + value % 10);
-		value /= 10;
-	} while (value);
-	for (size_t index = 0; index < length / 2; index++) {
-		const char digit = digits[index];
-		digits[index] = digits[length - index - 1];
-		digits[length - index - 1] = digit;
-	}
-	const ssize_t written = write(STDERR_FILENO, digits, length);
-	(void)written;
-}
-
-static void report_empty_backup_traversal(void)
-{
-	if (!atomic_load_explicit(&backup_copy_diagnostics, memory_order_relaxed) ||
-		atomic_load_explicit(&diagnostic_candidates, memory_order_relaxed) != 0)
-		return;
-	const char prefix[] = "GTK backup-copy diagnostic: no scoped TEXT candidates; visited=";
-	const char role[] = "; last-role=";
-	const char suffix[] = ".\n";
-	const ssize_t prefix_written = write(STDERR_FILENO, prefix, sizeof(prefix) - 1);
-	write_diagnostic_number(atomic_load_explicit(&diagnostic_scoped_visited, memory_order_relaxed));
-	const ssize_t role_written = write(STDERR_FILENO, role, sizeof(role) - 1);
-	write_diagnostic_number(atomic_load_explicit(&diagnostic_last_role, memory_order_relaxed));
-	const ssize_t suffix_written = write(STDERR_FILENO, suffix, sizeof(suffix) - 1);
-	(void)prefix_written;
-	(void)role_written;
-	(void)suffix_written;
-}
 
 struct operation_description {
 	const char *text;
@@ -195,12 +151,6 @@ static struct operation_description observed_operation(void)
 static void deadline_exceeded(int signal_number)
 {
 	(void)signal_number;
-	report_empty_backup_traversal();
-	if (atomic_load_explicit(&backup_copy_diagnostic_active, memory_order_relaxed)) {
-		const char diagnostic[] = "GTK backup-copy diagnostic was active; original observation follows.\n";
-		const ssize_t diagnostic_written = write(STDERR_FILENO, diagnostic, sizeof(diagnostic) - 1);
-		(void)diagnostic_written;
-	}
 	const struct operation_description operation = observed_operation();
 	const char prefix[] = "The AT-SPI probe exceeded its process deadline during ";
 	const char suffix[] = ".\n";
@@ -243,8 +193,7 @@ static GVariant *query(struct scan *scan, GDBusConnection *bus, struct object_re
 			strcmp(object.path, REGISTRY_ROOT.path) == 0;
 		const GDBusCallFlags flags = operation == GET_ADDRESS || registry_root ?
 			G_DBUS_CALL_FLAGS_NONE : G_DBUS_CALL_FLAGS_NO_AUTO_START;
-		if (!scan->suppress_operation_trace)
-			enter_operation(operation);
+		enter_operation(operation);
 		reply = g_dbus_connection_call_sync(bus, object.destination, object.path, interface,
 			method, parameters, reply_type, flags, timeout, NULL, &scan->rpc_error);
 	}
@@ -291,84 +240,43 @@ static struct object_reference read_reference(GVariant *reference)
 
 static bool has_state(guint64 bits, AtspiStateType state);
 
-static void print_diagnostic_string(const char *value)
+static bool read_state_bits(struct scan *scan, struct object_reference object, guint64 *bits)
 {
-	const size_t length = strnlen(value, MAX_DIAGNOSTIC_TEXT_BYTES + 1);
-	char *bounded = g_strndup(value, MAX_DIAGNOSTIC_TEXT_BYTES);
-	char *escaped = g_strescape(bounded, NULL);
-	fprintf(stderr, "\"%s\"%s", escaped,
-		length > MAX_DIAGNOSTIC_TEXT_BYTES ? " (truncated)" : "");
-	g_free(escaped);
-	g_free(bounded);
+	GVariant *reply = query(scan, scan->bus, object, GET_STATES, ACCESSIBLE_INTERFACE,
+		"GetState", NULL, G_VARIANT_TYPE("(au)"));
+	if (!reply)
+		return false;
+	GVariant *states = g_variant_get_child_value(reply, 0);
+	g_variant_unref(reply);
+	if (g_variant_n_children(states) != STATE_WORD_COUNT) {
+		scan->failure = "The entry did not return two AT-SPI state words.";
+		g_variant_unref(states);
+		return false;
+	}
+	guint32 low, high;
+	g_variant_get_child(states, 0, "u", &low);
+	g_variant_get_child(states, 1, "u", &high);
+	g_variant_unref(states);
+	*bits = ((guint64)high << STATE_WORD_BITS) | low;
+	return true;
 }
 
-static void report_backup_candidate(struct scan *scan, struct object_reference object,
-	GVariant *attributes)
+static bool gtk_backup_copy_entry(struct scan *scan, struct object_reference object)
 {
-	if (scan->mode != GTK_BACKUP_COPY_LOCATION ||
-		atomic_load_explicit(&diagnostic_candidates, memory_order_relaxed) >= MAX_GTK_DIAGNOSTIC_CANDIDATES)
-		return;
-	const unsigned candidate = atomic_fetch_add_explicit(&diagnostic_candidates, 1, memory_order_relaxed) + 1;
-	fprintf(stderr, "GTK backup-copy TEXT candidate %u: placeholder=", candidate);
-	const char *placeholder = NULL;
-	if (attributes && g_variant_n_children(attributes) <= MAX_VISITED_NODES &&
-		g_variant_lookup(attributes, PLACEHOLDER_ATTRIBUTE, "&s", &placeholder))
-		print_diagnostic_string(placeholder);
-	else
-		fputs("<absent or unavailable>", stderr);
-
-	// Diagnostic RPC failures and watchdog interruption retain the original marker.
-	struct scan diagnostic = {
-		.deadline = scan->deadline,
-		.bus = scan->bus,
-		.suppress_operation_trace = true,
-	};
-	atomic_store_explicit(&backup_copy_diagnostic_active, true, memory_order_relaxed);
-	GVariant *name = property(&diagnostic, object, GET_NAME, ACCESSIBLE_INTERFACE,
-		"Name", G_VARIANT_TYPE_STRING);
-	fputs("; name=", stderr);
-	if (name) {
-		print_diagnostic_string(g_variant_get_string(name, NULL));
-		g_variant_unref(name);
-	} else {
-		fputs("<unavailable>", stderr);
-	}
-	GVariant *reply = query(&diagnostic, scan->bus, object, GET_STATES, ACCESSIBLE_INTERFACE,
-		"GetState", NULL, G_VARIANT_TYPE("(au)"));
-	bool states_available = false;
-	if (reply) {
-		GVariant *states = g_variant_get_child_value(reply, 0);
-		if (g_variant_n_children(states) == STATE_WORD_COUNT) {
-			guint32 low, high;
-			g_variant_get_child(states, 0, "u", &low);
-			g_variant_get_child(states, 1, "u", &high);
-			const guint64 bits = ((guint64)high << STATE_WORD_BITS) | low;
-			fprintf(stderr, "; visible=%d; showing=%d; focused=%d; editable=%d",
-				has_state(bits, ATSPI_STATE_VISIBLE), has_state(bits, ATSPI_STATE_SHOWING),
-				has_state(bits, ATSPI_STATE_FOCUSED), has_state(bits, ATSPI_STATE_EDITABLE));
-			states_available = true;
-		}
-		g_variant_unref(states);
-		g_variant_unref(reply);
-	}
-	if (!states_available)
-		fputs("; states=<unavailable>", stderr);
-	fputc('\n', stderr);
-	g_clear_error(&diagnostic.rpc_error);
-	atomic_store_explicit(&backup_copy_diagnostic_active, false, memory_order_relaxed);
+	guint64 bits;
+	return read_state_bits(scan, object, &bits) &&
+		has_state(bits, ATSPI_STATE_VISIBLE) && has_state(bits, ATSPI_STATE_SHOWING) &&
+		has_state(bits, ATSPI_STATE_FOCUSED) && has_state(bits, ATSPI_STATE_EDITABLE);
 }
 
 static bool gtk_location_entry(struct scan *scan, struct object_reference object)
 {
 	GVariant *reply = query(scan, scan->bus, object, GET_ATTRIBUTES, ACCESSIBLE_INTERFACE,
 		"GetAttributes", NULL, G_VARIANT_TYPE("(a{ss})"));
-	if (!reply) {
-		report_backup_candidate(scan, object, NULL);
+	if (!reply)
 		return false;
-	}
 	GVariant *attributes = g_variant_get_child_value(reply, 0);
 	g_variant_unref(reply);
-	report_backup_candidate(scan, object, attributes);
 	const char *placeholder;
 	bool matches = false;
 	if (g_variant_n_children(attributes) > MAX_VISITED_NODES)
@@ -402,10 +310,6 @@ static void visit(struct scan *scan, GVariant *reference, enum tree_scope scope,
 			return;
 		g_variant_get(reply, "(u)", &role);
 		g_variant_unref(reply);
-	}
-	if (scan->mode == GTK_BACKUP_COPY_LOCATION && scope == GTK_CHOOSER_CONTENT) {
-		atomic_fetch_add_explicit(&diagnostic_scoped_visited, 1, memory_order_relaxed);
-		atomic_store_explicit(&diagnostic_last_role, role, memory_order_relaxed);
 	}
 
 	enum tree_scope children = scope;
@@ -454,9 +358,12 @@ static void visit(struct scan *scan, GVariant *reference, enum tree_scope scope,
 		}
 		break;
 	case GTK_CHOOSER_CONTENT:
-		// GTK exposes the visible GtkEntry as TEXT and its Location placeholder as an attribute.
+		// The Save chooser's focused editable TEXT has no name or Location placeholder.
+		// Other chooser modes retain their observed Location placeholder contract.
 		if (role == ATSPI_ROLE_TEXT) {
-			if (gtk_location_entry(scan, object)) {
+			const bool candidate = scan->mode == GTK_BACKUP_COPY_LOCATION ?
+				gtk_backup_copy_entry(scan, object) : gtk_location_entry(scan, object);
+			if (candidate) {
 				if (scan->entry)
 					scan->failure = "The GTK chooser exposed more than one AT-SPI location entry.";
 				else
@@ -586,22 +493,9 @@ static bool has_state(guint64 bits, AtspiStateType state)
 static bool verify_focused_entry(struct scan *scan, bool multiline, const char *expected)
 {
 	const struct object_reference object = read_reference(scan->entry);
-	GVariant *reply = query(scan, scan->bus, object, GET_STATES, ACCESSIBLE_INTERFACE,
-		"GetState", NULL, G_VARIANT_TYPE("(au)"));
-	if (!reply)
+	guint64 bits;
+	if (!read_state_bits(scan, object, &bits))
 		return false;
-	GVariant *states = g_variant_get_child_value(reply, 0);
-	g_variant_unref(reply);
-	guint32 low, high;
-	if (g_variant_n_children(states) != STATE_WORD_COUNT) {
-		scan->failure = "The entry did not return two AT-SPI state words.";
-		g_variant_unref(states);
-		return false;
-	}
-	g_variant_get_child(states, 0, "u", &low);
-	g_variant_get_child(states, 1, "u", &high);
-	g_variant_unref(states);
-	const guint64 bits = ((guint64)high << STATE_WORD_BITS) | low;
 	if (!has_state(bits, ATSPI_STATE_FOCUSED))
 		return false;
 	const AtspiStateType line = multiline ? ATSPI_STATE_MULTI_LINE : ATSPI_STATE_SINGLE_LINE;
@@ -735,7 +629,6 @@ int main(int argc, char **argv)
 		return EXIT_FAILURE;
 	}
 	alarm(PROBE_WATCHDOG_SECONDS);
-	atomic_store_explicit(&backup_copy_diagnostics, mode == GTK_BACKUP_COPY_LOCATION, memory_order_relaxed);
 	struct scan scan = {
 		.mode = mode,
 		.control_name = gtk_location ? NULL : argv[1],
@@ -755,8 +648,6 @@ int main(int argc, char **argv)
 	const bool multiline = !gtk_location && strcmp(argv[2], "multi-line") == 0;
 	const char *expected = gtk_location ? argv[2] : argv[3];
 	const bool matched = scan.bus && find_control(&scan, multiline, expected);
-	if (!matched)
-		report_empty_backup_traversal();
 	const struct operation_description operation = observed_operation();
 	enter_operation(matched ? DISCONNECT_AFTER_MATCH : DISCONNECT_AFTER_FAILURE);
 	g_clear_object(&scan.bus);
