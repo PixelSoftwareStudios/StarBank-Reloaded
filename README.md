@@ -7,6 +7,8 @@ A StarCraft II bank file editor
 
 StarBank Reloaded aims to be a cross-platform, modern version of StarBank, for the 15 or so SC2 players still around today.
 
+Edit: It was updated last month out of nowhere, but the Windows-only problem still remains
+
 ## Installation
 
 Build from source with `just build`.
