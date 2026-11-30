@@ -13,6 +13,9 @@ const commandTimeout = 3_000;
 const outputLimit = 4_096;
 const tolerance = 1;
 const tabLimit = 24;
+const focusTraceSlot = "__starbankNativeLayoutFocusTrace";
+// Four key events and normally two focus events per reverse-Tab chord.
+const focusEventLimit = tabLimit * 6 + 32;
 const tabKey = "\uE004";
 const shiftKey = "\uE008";
 const homeKey = "\uE011";
@@ -49,6 +52,82 @@ async function geometry(window) {
   return size;
 }
 
+function startFocusTrace(evaluate) {
+  return evaluate(
+    `
+    const [slot, selector, limit] = arguments;
+    const types = ["keydown", "keyup", "focusin", "focusout"];
+    const clip = (value) => value?.slice(0, 64) ?? null;
+    function describe(element) {
+      if (!(element instanceof Element)) return null;
+      return {
+        tag: element.localName,
+        role: clip(element.getAttribute("role")),
+        label: clip(element.getAttribute("aria-label")),
+        tabIndex: element.tabIndex ?? null,
+        tableTab: element.matches('button[role="tab"]') &&
+          element.textContent.trim() === "Table View",
+        breadcrumb: element.matches(selector),
+      };
+    }
+    const pending = [];
+    let captured = 0;
+    let truncated = false;
+    function observe(event) {
+      if (!event.isTrusted) return;
+      if (captured >= limit) {
+        truncated = true;
+        return;
+      }
+      captured++;
+      const detail = { type: event.type, trusted: true, target: describe(event.target) };
+      if (event instanceof KeyboardEvent) {
+        Object.assign(detail, {
+          key: clip(event.key), code: clip(event.code),
+          shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey,
+          repeat: event.repeat, composing: event.isComposing,
+        });
+      } else {
+        detail.relatedTarget = describe(event.relatedTarget);
+      }
+      pending.push({ event, detail });
+    }
+    function snapshot() {
+      const group = document.querySelector(selector);
+      const style = group ? getComputedStyle(group) : null;
+      return {
+        activeElement: describe(document.activeElement),
+        documentFocused: document.hasFocus(),
+        breadcrumb: group ? {
+          tabIndex: group.tabIndex, explicitTabIndex: clip(group.getAttribute("tabindex")),
+          connected: group.isConnected, hasClientRect: group.getClientRects().length > 0,
+          display: style.display, visibility: style.visibility,
+          contentVisibility: style.contentVisibility,
+          hiddenAncestor: group.closest("[hidden]") !== null,
+          inertAncestor: group.closest("[inert]") !== null,
+          ariaHiddenAncestor: group.closest('[aria-hidden="true"]') !== null,
+        } : null,
+        // The WebDriver snapshot runs after event dispatch, including later handlers.
+        events: pending.splice(0).map(({ event, detail }) =>
+          ({ ...detail, defaultPrevented: event.defaultPrevented })),
+        truncated,
+      };
+    }
+    window[slot] = {
+      snapshot,
+      stop() {
+        for (const type of types) document.removeEventListener(type, observe, true);
+        delete window[slot];
+      },
+    };
+    for (const type of types) document.addEventListener(type, observe, true);
+    return true;`,
+    focusTraceSlot,
+    pathSelector,
+    focusEventLimit,
+  );
+}
+
 /** Geometry/keyboard proof on the owned synthetic X11 window, without file actions. */
 export async function verifyNativeLayout({
   command,
@@ -63,21 +142,45 @@ export async function verifyNativeLayout({
   const original = await geometry(window);
   assert(expectedPath.startsWith("/"));
   const expectedSegments = ["/", ...expectedPath.split("/").filter(Boolean)];
-  const press = (key, backwards = false) =>
-    command("/actions", "POST", {
-      actions: [
-        {
-          type: "key",
-          id: "native-layout-keyboard",
-          actions: [
-            ...(backwards ? [{ type: "keyDown", value: shiftKey }] : []),
-            { type: "keyDown", value: key },
-            { type: "keyUp", value: key },
-            ...(backwards ? [{ type: "keyUp", value: shiftKey }] : []),
-          ],
-        },
-      ],
-    });
+  let traceRequested = false;
+  let traceUnavailable = false;
+  const focusTrace = [];
+  async function recordFocus(action) {
+    if (traceUnavailable) return;
+    try {
+      const snapshot = await evaluate(
+        "return window[arguments[0]]?.snapshot() ?? null;",
+        focusTraceSlot,
+      );
+      if (snapshot) focusTrace.push({ action, ...snapshot });
+      else traceUnavailable = true;
+    } catch {
+      traceUnavailable = true;
+    }
+  }
+  async function press(key, backwards = false) {
+    try {
+      await command("/actions", "POST", {
+        actions: [
+          {
+            type: "key",
+            id: "native-layout-keyboard",
+            actions: [
+              ...(backwards ? [{ type: "keyDown", value: shiftKey }] : []),
+              { type: "keyDown", value: key },
+              { type: "keyUp", value: key },
+              ...(backwards ? [{ type: "keyUp", value: shiftKey }] : []),
+            ],
+          },
+        ],
+      });
+    } finally {
+      await recordFocus({
+        key: `U+${key.charCodeAt(0).toString(16).toUpperCase()}`,
+        shift: backwards,
+      });
+    }
+  }
   const editorState = async () => ({
     ...(await evaluate(
       `const text = (s) => document.querySelector(s)?.textContent.trim() ?? null;
@@ -216,7 +319,17 @@ export async function verifyNativeLayout({
     await waitFor("the initial complete filename at the tail", async () =>
       atTail(await readLayout()),
     );
-    await clickTab("Table View");
+    traceRequested = true;
+    try {
+      traceUnavailable = (await startFocusTrace(evaluate)) !== true;
+    } catch {
+      traceUnavailable = true;
+    }
+    try {
+      await clickTab("Table View");
+    } finally {
+      await recordFocus("Table View click");
+    }
     for (let step = 0; !(await readLayout()).focused && step < tabLimit; step++)
       await press(tabKey, true);
     assert(
@@ -278,6 +391,10 @@ export async function verifyNativeLayout({
     errors.push(error);
   } finally {
     for (const cleanup of [
+      async () => {
+        if (traceRequested)
+          await evaluate("window[arguments[0]]?.stop();", focusTraceSlot);
+      },
       () => command("/actions", "DELETE"),
       () => resize(original),
       async () => {
@@ -305,11 +422,17 @@ export async function verifyNativeLayout({
       }
     }
   }
-  if (errors.length)
+  if (errors.length) {
+    if (traceRequested)
+      console.error(
+        "Native layout focus trace:",
+        JSON.stringify({ unavailable: traceUnavailable, steps: focusTrace }),
+      );
     throw new AggregateError(
       errors,
       "Native layout verification or restoration failed.",
     );
+  }
   console.log(
     "Linux native layout: 540px stacked/1100px wide, breadcrumb keyboard scroll/tail, fixed action targets and restored geometry; dirty edit, history, queue and source bytes retained.",
   );
