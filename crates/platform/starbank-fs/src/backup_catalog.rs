@@ -271,6 +271,33 @@ impl NativeBackupCatalog {
 			.create(&mut NativeStorage::new(scope), source, request)?)
 	}
 
+	/// Creates an adjacent backup bound to a retained Windows source and parent identity.
+	///
+	/// The guard must remain alive through this call. The actual source handle is checked
+	/// before reading bytes, and each opened output parent is checked before staging.
+	/// Callers still authorize inventory membership and revalidate their selected root.
+	///
+	/// # Errors
+	///
+	/// Rejects a mismatched source or parent, unsafe reads, incomplete publications and
+	/// destinations outside the qualified Windows create-only policy.
+	#[cfg(windows)]
+	pub fn create_guarded_adjacent(
+		&mut self,
+		source: &BankSource,
+		guard: &crate::WindowsSourceReadGuard,
+	) -> Result<BackupId, NativeBackupError> {
+		let request = BackupRequest {
+			timestamp: now()?,
+			placement: BackupPlacement::Adjacent,
+		};
+		Ok(self.catalog.create(
+			&mut NativeStorage::guarded_adjacent(source.path(), guard),
+			source,
+			request,
+		)?)
+	}
+
 	/// Applies the selected backup policy and then attempts a guarded native overwrite.
 	///
 	/// # Errors

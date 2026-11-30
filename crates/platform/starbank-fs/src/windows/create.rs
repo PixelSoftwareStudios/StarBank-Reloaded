@@ -45,6 +45,25 @@ pub(super) fn commit_candidate(path: &Path, bytes: &[u8], max_bytes: usize) -> C
 	try_create(path, bytes, max_bytes, |_| Ok(())).unwrap_or_else(CommitOutcome::RejectedUnchanged)
 }
 
+pub(super) fn commit_guarded_candidate(
+	path: &Path,
+	bytes: &[u8],
+	max_bytes: usize,
+	guard: &super::WindowsSourceReadGuard,
+) -> CommitOutcome {
+	let outcome = (|| {
+		if bytes.len() > max_bytes {
+			return Err(StorageError::TooLarge { max_bytes });
+		}
+		let scope = Scope::open(path)?;
+		if scope.directory.identity != guard.parent_identity() {
+			return Err(StorageError::Conflict);
+		}
+		try_create_scoped(&scope, bytes, max_bytes, |_| Ok(()))
+	})();
+	outcome.unwrap_or_else(CommitOutcome::RejectedUnchanged)
+}
+
 fn try_create(
 	path: &Path,
 	bytes: &[u8],

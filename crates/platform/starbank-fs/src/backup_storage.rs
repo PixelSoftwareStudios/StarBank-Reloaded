@@ -16,6 +16,15 @@ pub(super) struct NativeStorage<'a> {
 	destination: Option<&'a BackupDirectory>,
 	selected: Option<&'a BackupDirectory>,
 	read_limit: usize,
+	#[cfg(windows)]
+	guarded_source: Option<GuardedSource<'a>>,
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+struct GuardedSource<'a> {
+	path: &'a Path,
+	guard: &'a crate::WindowsSourceReadGuard,
 }
 
 impl<'a> NativeStorage<'a> {
@@ -24,6 +33,19 @@ impl<'a> NativeStorage<'a> {
 			destination,
 			selected: None,
 			read_limit: usize::MAX,
+			#[cfg(windows)]
+			guarded_source: None,
+		}
+	}
+
+	#[cfg(windows)]
+	pub(super) fn guarded_adjacent(
+		path: &'a Path,
+		guard: &'a crate::WindowsSourceReadGuard,
+	) -> Self {
+		Self {
+			guarded_source: Some(GuardedSource { path, guard }),
+			..Self::new(None)
 		}
 	}
 
@@ -42,6 +64,14 @@ impl<'a> NativeStorage<'a> {
 		path: &Path,
 		max_bytes: usize,
 	) -> Result<FileSnapshot, StorageError> {
+		#[cfg(windows)]
+		if let Some(source) = self.guarded_source {
+			if path != source.path {
+				return Err(StorageError::Conflict);
+			}
+			source.guard.require_source_path(path)?;
+			return crate::windows::read_guarded_snapshot(path, max_bytes, source.guard);
+		}
 		match [self.selected, self.destination]
 			.into_iter()
 			.flatten()
@@ -59,6 +89,13 @@ impl<'a> NativeStorage<'a> {
 		intent: CommitIntent<'_>,
 		max_bytes: usize,
 	) -> CommitOutcome {
+		#[cfg(windows)]
+		if let Some(source) = self.guarded_source {
+			if path.parent() != source.path.parent() || !matches!(intent, CommitIntent::CreateNew) {
+				return CommitOutcome::RejectedUnchanged(StorageError::Conflict);
+			}
+			return crate::windows::commit_guarded_adjacent(path, bytes, max_bytes, source.guard);
+		}
 		match self
 			.destination
 			.filter(|directory| path.parent() == Some(directory.path()))

@@ -34,12 +34,14 @@ use windows_sys::Win32::{
 use crate::{CommitIntent, CommitOutcome, FileSnapshot, Fingerprint, StorageError};
 
 mod create;
+#[cfg(test)]
+mod guarded_tests;
 mod identity;
 mod publication;
 mod stage_security;
 mod sync;
 
-pub use identity::{WindowsDirectoryIdentity, WindowsFileIdentity};
+pub use identity::{WindowsDirectoryIdentity, WindowsFileIdentity, WindowsSourceReadGuard};
 
 const SPECIAL_ATTRIBUTES: u32 = FILE_ATTRIBUTE_DEVICE
 	| FILE_ATTRIBUTE_OFFLINE
@@ -158,11 +160,39 @@ pub fn commit(
 /// Returns an error for unsupported path forms, excess bytes, a changed file, or external I/O
 /// failures.
 pub fn read_snapshot(path: &Path, max_bytes: usize) -> Result<FileSnapshot, StorageError> {
+	read_snapshot_impl(path, max_bytes, None)
+}
+
+pub(crate) fn read_guarded_snapshot(
+	path: &Path,
+	max_bytes: usize,
+	guard: &WindowsSourceReadGuard,
+) -> Result<FileSnapshot, StorageError> {
+	read_snapshot_impl(path, max_bytes, Some(guard))
+}
+
+pub(crate) fn commit_guarded_adjacent(
+	path: &Path,
+	bytes: &[u8],
+	max_bytes: usize,
+	guard: &WindowsSourceReadGuard,
+) -> CommitOutcome {
+	create::commit_guarded_candidate(path, bytes, max_bytes, guard)
+}
+
+fn read_snapshot_impl(
+	path: &Path,
+	max_bytes: usize,
+	guard: Option<&WindowsSourceReadGuard>,
+) -> Result<FileSnapshot, StorageError> {
 	let name = terminal_name(path)?;
 	let path = absolute_path(path)?;
 	let scope = DirectoryScope::open(&path)?;
 	let file = scope.open_file(name)?;
 	let before = Observation::read(&file)?;
+	if guard.is_some_and(|guard| !guard.matches_source(scope.identity, before.identity)) {
+		return Err(StorageError::Conflict);
+	}
 	let size = usize::try_from(before.len).map_err(|_| StorageError::TooLarge { max_bytes })?;
 	if size > max_bytes {
 		return Err(StorageError::TooLarge { max_bytes });
