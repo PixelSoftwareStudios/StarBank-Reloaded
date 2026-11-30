@@ -128,6 +128,7 @@ Depends on: 02,08.
 - [x] Wire discovery, settings, breadcrumbs, menus, map metadata and bank choice. Verify responsive behavior and editor shortcuts. [Implementation evidence](verification/IMPLEMENTATION.md)
 - [x] Verify installed Linux sidebar keyboard resizing through 20%, 50% and 48%, with focused ARIA values and actual geometry agreeing. All eleven jobs passed at `da3737e`. [Sidebar evidence](verification/IMPLEMENTATION.md#installed-linux-sidebar-keyboard-layout-across-restart)
 - [x] Verify installed Linux mouse-pointer capture, held 40% preview, release and Settings acknowledgement from 48%, then restore 40% before Settings in a fresh process. All eleven jobs passed at `56e6a3c`. [Pointer evidence](verification/IMPLEMENTATION.md#installed-linux-sidebar-pointer-layout-across-restart)
+- [x] Verify installed Linux x64/ARM64 540px/1100px layout, breadcrumb native keyboard scroll/tail visibility, pinned actions and restored editor/source state at `4057109`. [Header and layout evidence](verification/IMPLEMENTATION.md#installed-header-navigation-at-4057109)
 - [ ] Verify the remaining native visual and accessibility cases for REQ-UI-01, REQ-UI-02, REQ-UI-03 and REQ-UI-04.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).
 
@@ -144,6 +145,7 @@ Depends on: 05,06,07,10,11.
 - [x] Verify installed Linux Save menu order, keyboard navigation, Escape focus return and outside dismissal. [Native menu evidence](verification/IMPLEMENTATION.md#linux-clipboard-text-preservation)
 - [x] Verify installed Linux Tools menu order, disabled-item skipping, Escape trigger focus and outside dismissal retaining Table tab focus, without activating actions. [Native Tools evidence](verification/IMPLEMENTATION.md#linux-clipboard-text-preservation)
 - [x] Verify exact X11 `UTF8_STRING` and `text/plain;charset=utf-8` clipboard text from an edited UTF-16LE bank with BOM, CRLF and Unicode. [Clipboard evidence](verification/IMPLEMENTATION.md#linux-clipboard-text-preservation)
+- [x] Verify installed Linux x64/ARM64 native traversal to Tools, Settings and Open in Folder, exact keyboard/hover tooltips, viewport placement and dismissal without action activation at `4057109`. [Header evidence](verification/IMPLEMENTATION.md#installed-header-navigation-at-4057109)
 - [ ] Complete the installed native platform and assistive technology matrix. Keep writes scoped to qualified storage.
 - [ ] Complete installed native and assistive-technology acceptance for REQ-UI-05, REQ-UI-06, REQ-UI-07 and REQ-UI-08.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).
