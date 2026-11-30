@@ -77,6 +77,23 @@ On November 27, 2026, run 45984131228 at `4143952` built `StarBank Reloaded_0.1.
 
 In run 46436437734, the Windows release job built `target/release/bundle/nsis/StarBank Reloaded_0.1.0_x64-setup.exe` and passed the release-profile silent install/uninstall check. It verified Open With registration, the explicit default-handler sentinel, exact synthetic bank and settings/backup/recovery hashes, and installed executable SHA-256 after Tauri's metadata marker. This is unsigned release-installer evidence without application or Explorer launch. The macOS release job was still queued when this record was written; the full run had unrelated native UI and Firefox failures recorded in the implementation evidence. [Windows release job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46436437734/job/141909563874) · [Native and browser boundaries](IMPLEMENTATION.md#installed-traversal-and-remaining-failures-at-d9e586f)
 
+At `16d647c`, hosted macOS 15 arm64 release packaging also passed. The job built the optimized release app with the locked CLI and Cargo arguments, skipped distribution signing, and ran the existing static ARM64 payload verifier successfully. No app launch, installation, Finder opening, notarization or publication occurred. This establishes the separate hosted package result; the full run still had two installed Linux tooltip failures. [Hosted macOS release job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46441062275/job/141925886123)
+
+## Local optimized macOS app at `16d647c`
+
+A headless local build passed on macOS 14.7.2 (23H311) arm64, Xcode 16.2 (16C5032a) with selected SDK 15.2, Rust 1.100.0 (`0ef1bc386059596dada8fb65b50425aab2ea637a`), Node 24.22.3, Vite 8.3.8, Tauri CLI 2.12.6 and Python 3.14.0. The build started at `530b52c`; only verification JS and documentation changed before the receipt at `16d647c`, with no relevant app, configuration or dependency input changes. Cargo's actual compiler artifact reported optimization level 3, debug assertions off, test profile off and `custom-protocol`, `default`, `desktop` features. The offline locked build completed in 2m10s with three Cargo jobs; this is an observation, not a performance budget or warning-free claim. Fifty existing RFD warnings remained.
+
+Executed commands from the repository root, with pinned Node on PATH:
+
+```sh
+(cd apps/starbank-desktop && node node_modules/vite/bin/vite.js build)
+RUSTUP_TOOLCHAIN=1.100.0 CARGO_BUILD_JOBS=3 cargo build --release --offline --locked -p starbank-desktop --features desktop,custom-protocol --message-format=json-render-diagnostics
+(cd apps/starbank-desktop && CI=true CARGO_NET_OFFLINE=true node node_modules/@tauri-apps/cli/tauri.js bundle --bundles app --features desktop,custom-protocol --no-sign --ci)
+python3 -B apps/starbank-desktop/verification/verify_package.py target/release/bundle macOS ARM64
+```
+
+The retained app is `target/release/bundle/macos/StarBank Reloaded.app`. Its three files total 16,222,194 bytes. The 16,216,912-byte executable has SHA-256 `a81cbebbb33859cab0ebe2bda4d24659818b43ffb6b9a75b2190171f0b521e49`, identical in the source and app payload. The verifier checked arm64 Mach-O, version/identity, icon, Editor/Alternate SC2Bank association and imported XML UTI. Code-signature display reported linker ad-hoc signing with no TeamIdentifier and unbound plist/resources; no distribution signing or notarization was performed. The app was not launched, installed or opened through Finder, and no DMG was created or mounted. This is local macOS 14 package evidence, not the separate hosted macOS 15 result or signed-release acceptance.
+
 ## Optional Linux file association
 
 For WP-16 / REQ-DIST-01, the Linux package now advertises `application/x-sc2bank` with a case-insensitive `.sc2bank` glob and `Exec=starbank-desktop %F`. Debian and RPM file maps include the single XML definition; RPM packaging remains unqualified. The package contains no MIME default files, generated association caches or maintainer hooks. Existing startup argument handling remains unchanged.
