@@ -6,6 +6,9 @@ const rangeEndIndex = 200;
 const mountedRowLimit = 80;
 const exactValue = "9007199254740993";
 const groupedValue = "9,007,199,254,740,993";
+const diagnosticRowLimit = 80;
+const diagnosticErrorLimit = 256;
+const viewportSelector = ".editor-windowed-table";
 
 function syntheticBank() {
   const keys = Array.from({ length: bankRows }, (_, index) => {
@@ -21,7 +24,7 @@ export async function verifyWindowedTable(page, chooseBank) {
   await page.getByRole("button", { name: "Open Bank…" }).waitFor();
   await chooseBank("WindowFixture.SC2Bank", syntheticBank());
   const table = page.getByRole("table", { name: "Large", exact: true });
-  const viewport = page.locator(".editor-windowed-table");
+  const viewport = page.locator(viewportSelector);
   const dataRows = table.locator('tbody tr:not([aria-hidden="true"])');
   const countWindow = async () => {
     const mounted = await table.locator("tbody tr").count();
@@ -48,7 +51,9 @@ export async function verifyWindowedTable(page, chooseBank) {
   const scrollTo = (index) =>
     viewport.evaluate((scroll, target) => {
       const row = scroll.querySelector("tbody tr[data-bank-row-index]");
-      scroll.scrollTop = target * row.getBoundingClientRect().height;
+      const measuredRowHeight = row.getBoundingClientRect().height;
+      scroll.scrollTop = target * measuredRowHeight;
+      return { target, measuredRowHeight, assignedScrollTop: scroll.scrollTop };
     }, index);
 
   const first = field(0);
@@ -79,9 +84,65 @@ export async function verifyWindowedTable(page, chooseBank) {
   assert.equal(await selection(0).isChecked(), false);
 
   await first.fill(exactValue);
-  await scrollTo(distantIndex);
+  const distantScroll = await scrollTo(distantIndex);
   const distant = field(distantIndex);
-  await distant.waitFor();
+  try {
+    await distant.waitFor();
+  } catch (cause) {
+    let state;
+    try {
+      state = await page.evaluate(
+        ({ selector, rowLimit }) => {
+          const scroll = document.querySelector(selector);
+          if (!(scroll instanceof HTMLElement))
+            return { missingViewport: true };
+          const active = document.activeElement;
+          const rect = (element) => {
+            const { top, bottom, height, width } =
+              element.getBoundingClientRect();
+            return { top, bottom, height, width };
+          };
+          const rows = Array.from(
+            scroll.querySelectorAll("[data-bank-row-index]"),
+          );
+          return {
+            documentFocused: document.hasFocus(),
+            visibility: document.visibilityState,
+            active: {
+              tag: active?.tagName,
+              label: active?.getAttribute("aria-label"),
+              value:
+                active instanceof HTMLInputElement ? active.value : undefined,
+              row: active
+                ?.closest("[data-bank-row-index]")
+                ?.getAttribute("data-bank-row-index"),
+            },
+            viewport: {
+              scrollTop: scroll.scrollTop,
+              clientHeight: scroll.clientHeight,
+              scrollHeight: scroll.scrollHeight,
+              bounds: rect(scroll),
+            },
+            range: document.querySelector('[aria-label="Bank row navigation"]')
+              ?.textContent,
+            status: document.querySelector(".editor-status")?.textContent,
+            mounted: rows.length,
+            rows: rows.slice(0, rowLimit).map((row) => ({
+              index: row.getAttribute("data-bank-row-index"),
+              bounds: rect(row),
+            })),
+          };
+        },
+        { selector: viewportSelector, rowLimit: diagnosticRowLimit },
+      );
+    } catch (error) {
+      state = { unavailable: String(error).slice(0, diagnosticErrorLimit) };
+    }
+    throw new Error(
+      `Distant table row was unavailable: ${JSON.stringify({ requested: distantScroll, state })}`,
+      { cause },
+    );
+  }
   const scrolledRows = await countWindow();
   assert.equal(
     await first.evaluate((input) => input === document.activeElement),
