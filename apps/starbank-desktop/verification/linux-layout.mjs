@@ -85,6 +85,8 @@ function startFocusTrace(evaluate) {
       if (event instanceof KeyboardEvent) {
         Object.assign(detail, {
           key: clip(event.key), code: clip(event.code),
+          // Legacy values are diagnostic only, for comparison with React key normalization.
+          legacyKeyCode: event.keyCode, legacyWhich: event.which,
           shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey,
           repeat: event.repeat, composing: event.isComposing,
         });
@@ -96,7 +98,10 @@ function startFocusTrace(evaluate) {
     function snapshot() {
       const group = document.querySelector(selector);
       const style = group ? getComputedStyle(group) : null;
+      const views = document.querySelector('[role="tablist"][aria-label="Bank views"]');
       return {
+        viewTabList: views ? {tabIndex: views.tabIndex,
+          containsFocus: views.contains(document.activeElement)} : null,
         activeElement: describe(document.activeElement),
         documentFocused: document.hasFocus(),
         breadcrumb: group ? {
