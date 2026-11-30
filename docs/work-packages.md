@@ -117,6 +117,7 @@ Depends on: 08,09.
 - [x] Implement bounded and cancellable metadata indexing, incremental cache and ambiguity-preserving association. Verify synthetic archives and cache failures.
 - [x] Connect map selection, filters, metadata, progress and generation-scoped cancellation to the native application. [Implementation evidence](verification/IMPLEMENTATION.md)
 - [x] Verify unchanged-cache reuse on the four private copies in a headless macOS scan: identical records, four warm hits and unchanged inputs. [Cache observation](verification/PERFORMANCE_BASELINE.md#four-private-cache-copies)
+- [x] Verify external-thread cancellation at the first real synthetic-archive progress handoff, retained published cache/authority and a next generation resisting late cancellation on macOS. [Handoff evidence](verification/IMPLEMENTATION.md#background-inventory-cancellation-handoff)
 - [ ] Test real cache layouts and live cancellation across platforms.
 - [ ] Implement and verify: REQ-MAP-02, REQ-MAP-03.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).

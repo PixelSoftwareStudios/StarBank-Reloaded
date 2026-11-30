@@ -7,6 +7,8 @@ use serde_json::Value;
 
 use super::*;
 
+mod live_cancellation;
+
 const ALPHA: &[u8] =
 	include_bytes!("../../../../../crates/discovery/starbank-map-index/tests/fixtures/alpha.s2ma");
 const RIVAL: &[u8] =
