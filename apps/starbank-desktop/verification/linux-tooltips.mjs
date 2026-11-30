@@ -3,6 +3,7 @@ import {
   focusGtkMainWindow,
   pressGtkMainWindowShiftTab,
 } from "./linux-gtk-dialog.mjs";
+import { startNativeFocusTrace } from "./linux-native-focus-trace.mjs";
 
 const header = ".document-editor .editor-open-actions";
 const tooltipSelector = '.editor-tooltip[role="tooltip"]';
@@ -10,6 +11,7 @@ const selectedTable = 'button[role="tab"][aria-selected="true"]';
 const queueSelector = 'aside[aria-label="File open requests"]';
 const tabKey = "\uE004";
 const tabLimit = 24;
+const focusTraceSlot = "__starbankNativeTooltipFocusTrace";
 const tolerance = 1;
 const revealHelp = "Reveal the open bank in the file manager";
 const unavailableHelp = "Open in Folder is unavailable on this platform.";
@@ -18,6 +20,8 @@ const cases = [
   { name: "Settings", help: "Open editor settings" },
   { name: "Open in Folder" },
 ];
+// Three cases, with up to four key and two focus events per reverse-Tab chord.
+const focusEventLimit = cases.length * tabLimit * 6 + 32;
 
 /** Actual keyboard/hover help without activating header actions or a file manager. */
 export async function verifyHeaderTooltips({
@@ -27,6 +31,22 @@ export async function verifyHeaderTooltips({
   assertInputsUnchanged,
 }) {
   const { evaluate, clickTab, hasHistory } = controls;
+  let traceRequested = false;
+  let traceUnavailable = false;
+  const focusTrace = [];
+  async function recordFocus(action) {
+    if (!traceRequested || traceUnavailable) return;
+    try {
+      const snapshot = await evaluate(
+        "return window[arguments[0]]?.snapshot() ?? null;",
+        focusTraceSlot,
+      );
+      if (snapshot) focusTrace.push({ action, ...snapshot });
+      else traceUnavailable = true;
+    } catch {
+      traceUnavailable = true;
+    }
+  }
   const pressTab = () =>
     command("/actions", "POST", {
       actions: [
@@ -157,8 +177,23 @@ export async function verifyHeaderTooltips({
   const errors = [];
   try {
     const window = await focusGtkMainWindow();
+    traceRequested = true;
+    try {
+      traceUnavailable =
+        (await startNativeFocusTrace(evaluate, {
+          slot: focusTraceSlot,
+          selector: '[role="group"][aria-label="Bank file path"]',
+          limit: focusEventLimit,
+        })) !== true;
+    } catch {
+      traceUnavailable = true;
+    }
     for (const item of cases) {
-      await clickTab("Table View");
+      try {
+        await clickTab("Table View");
+      } finally {
+        await recordFocus({ case: item.name, action: "Table View click" });
+      }
       const outside = await waitFor(
         "an unobstructed selected Table tab",
         neutralPoint,
@@ -182,8 +217,18 @@ export async function verifyHeaderTooltips({
         let step = 0;
         !(await readTarget(item.name)).focused && step < tabLimit;
         step++
-      )
-        await pressGtkMainWindowShiftTab(window);
+      ) {
+        try {
+          await pressGtkMainWindowShiftTab(window);
+        } finally {
+          await recordFocus({
+            case: item.name,
+            key: "Tab",
+            shift: true,
+            transport: "X11",
+          });
+        }
+      }
       assert(
         (await readTarget(item.name)).focused,
         `Reverse Tab did not reach ${item.name}.`,
@@ -194,7 +239,16 @@ export async function verifyHeaderTooltips({
       assert.equal(keyboard.copy, helpText);
       assert(keyboard.focused);
       assertPlacement(keyboard);
-      await pressTab();
+      try {
+        await pressTab();
+      } finally {
+        await recordFocus({
+          case: item.name,
+          key: "Tab",
+          shift: false,
+          transport: "WebDriver",
+        });
+      }
       await waitFor(`${item.name} tooltip dismissal on native blur`, () =>
         evaluate(
           `
@@ -238,8 +292,13 @@ export async function verifyHeaderTooltips({
     }
   } catch (error) {
     errors.push(error);
+    await recordFocus("failure_before_cleanup");
   } finally {
     for (const cleanup of [
+      async () => {
+        if (traceRequested)
+          await evaluate("window[arguments[0]]?.stop();", focusTraceSlot);
+      },
       () => command("/actions", "DELETE"),
       async () => {
         await clickTab("Table View");
@@ -262,9 +321,14 @@ export async function verifyHeaderTooltips({
       }
     }
   }
-  if (errors.length)
+  if (errors.length) {
+    console.error(
+      "Native tooltip focus trace:",
+      JSON.stringify({ unavailable: traceUnavailable, steps: focusTrace }),
+    );
     throw new AggregateError(
       errors,
       "Header tooltip verification or cleanup failed.",
     );
+  }
 }

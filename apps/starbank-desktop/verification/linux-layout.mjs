@@ -5,6 +5,7 @@ import {
   focusGtkMainWindow,
   pressGtkMainWindowShiftTab,
 } from "./linux-gtk-dialog.mjs";
+import { startNativeFocusTrace } from "./linux-native-focus-trace.mjs";
 
 const run = promisify(execFile);
 const title = "StarBank Reloaded";
@@ -53,87 +54,6 @@ async function geometry(window) {
   return size;
 }
 
-function startFocusTrace(evaluate) {
-  return evaluate(
-    `
-    const [slot, selector, limit] = arguments;
-    const types = ["keydown", "keyup", "focusin", "focusout"];
-    const clip = (value) => value?.slice(0, 64) ?? null;
-    function describe(element) {
-      if (!(element instanceof Element)) return null;
-      return {
-        tag: element.localName,
-        role: clip(element.getAttribute("role")),
-        label: clip(element.getAttribute("aria-label")),
-        tabIndex: element.tabIndex ?? null,
-        tableTab: element.matches('button[role="tab"]') &&
-          element.textContent.trim() === "Table View",
-        breadcrumb: element.matches(selector),
-      };
-    }
-    const pending = [];
-    let captured = 0;
-    let truncated = false;
-    function observe(event) {
-      if (!event.isTrusted) return;
-      if (captured >= limit) {
-        truncated = true;
-        return;
-      }
-      captured++;
-      const detail = { type: event.type, trusted: true, target: describe(event.target) };
-      if (event instanceof KeyboardEvent) {
-        Object.assign(detail, {
-          key: clip(event.key), code: clip(event.code),
-          // Legacy values are diagnostic only, for comparison with React key normalization.
-          legacyKeyCode: event.keyCode, legacyWhich: event.which,
-          shift: event.shiftKey, ctrl: event.ctrlKey, alt: event.altKey, meta: event.metaKey,
-          repeat: event.repeat, composing: event.isComposing,
-        });
-      } else {
-        detail.relatedTarget = describe(event.relatedTarget);
-      }
-      pending.push({ event, detail });
-    }
-    function snapshot() {
-      const group = document.querySelector(selector);
-      const style = group ? getComputedStyle(group) : null;
-      const views = document.querySelector('[role="tablist"][aria-label="Bank views"]');
-      return {
-        viewTabList: views ? {tabIndex: views.tabIndex,
-          containsFocus: views.contains(document.activeElement)} : null,
-        activeElement: describe(document.activeElement),
-        documentFocused: document.hasFocus(),
-        breadcrumb: group ? {
-          tabIndex: group.tabIndex, explicitTabIndex: clip(group.getAttribute("tabindex")),
-          connected: group.isConnected, hasClientRect: group.getClientRects().length > 0,
-          display: style.display, visibility: style.visibility,
-          contentVisibility: style.contentVisibility,
-          hiddenAncestor: group.closest("[hidden]") !== null,
-          inertAncestor: group.closest("[inert]") !== null,
-          ariaHiddenAncestor: group.closest('[aria-hidden="true"]') !== null,
-        } : null,
-        // The WebDriver snapshot runs after event dispatch, including later handlers.
-        events: pending.splice(0).map(({ event, detail }) =>
-          ({ ...detail, defaultPrevented: event.defaultPrevented })),
-        truncated,
-      };
-    }
-    window[slot] = {
-      snapshot,
-      stop() {
-        for (const type of types) document.removeEventListener(type, observe, true);
-        delete window[slot];
-      },
-    };
-    for (const type of types) document.addEventListener(type, observe, true);
-    return true;`,
-    focusTraceSlot,
-    pathSelector,
-    focusEventLimit,
-  );
-}
-
 /** Geometry/keyboard proof on the owned synthetic X11 window, without file actions. */
 export async function verifyNativeLayout({
   command,
@@ -151,6 +71,7 @@ export async function verifyNativeLayout({
   let traceRequested = false;
   let traceUnavailable = false;
   const focusTrace = [];
+  const endLayouts = [];
   async function recordFocus(action) {
     if (traceUnavailable) return;
     try {
@@ -220,6 +141,8 @@ export async function verifyNativeLayout({
       pageWidth:Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
       segments:Array.from(path.querySelectorAll('li bdi'), (item) => item.textContent),
       offset:path.scrollLeft, limit:path.scrollWidth - path.clientWidth,
+      pathClientWidth:path.clientWidth, pathScrollWidth:path.scrollWidth,
+      pathBounds:rect(path), filenameBounds:rect(filename),
       visible:bounds.width > 0 && bounds.height > 0,
       filenameVisible:name.left >= bounds.left - edgeTolerance && name.right <= bounds.right + edgeTolerance,
       focused:document.activeElement === path,
@@ -313,6 +236,46 @@ export async function verifyNativeLayout({
   const atTail = (layout) =>
     layout?.filenameVisible &&
     Math.abs(layout.limit - layout.offset) <= tolerance;
+  async function recordEndLayout(phase) {
+    try {
+      const layout = await readLayout();
+      if (!layout) {
+        endLayouts.push({ phase, unavailable: true });
+        return;
+      }
+      const {
+        viewport,
+        clientWidth,
+        pageWidth,
+        offset,
+        limit,
+        pathClientWidth,
+        pathScrollWidth,
+        pathBounds,
+        filenameBounds,
+        filenameVisible,
+        focused,
+        focusVisible,
+      } = layout;
+      endLayouts.push({
+        phase,
+        viewport,
+        clientWidth,
+        pageWidth,
+        offset,
+        limit,
+        pathClientWidth,
+        pathScrollWidth,
+        pathBounds,
+        filenameBounds,
+        filenameVisible,
+        focused,
+        focusVisible,
+      });
+    } catch {
+      endLayouts.push({ phase, unavailable: true });
+    }
+  }
   const errors = [];
   try {
     assertLayout(initial, false);
@@ -325,7 +288,12 @@ export async function verifyNativeLayout({
     );
     traceRequested = true;
     try {
-      traceUnavailable = (await startFocusTrace(evaluate)) !== true;
+      traceUnavailable =
+        (await startNativeFocusTrace(evaluate, {
+          slot: focusTraceSlot,
+          selector: pathSelector,
+          limit: focusEventLimit,
+        })) !== true;
     } catch {
       traceUnavailable = true;
     }
@@ -377,7 +345,9 @@ export async function verifyNativeLayout({
       },
     );
     assertLayout(small, true);
+    await recordEndLayout("before_End");
     await press(endKey);
+    await recordEndLayout("after_End");
     await waitFor("the narrow complete filename after End", async () => {
       const layout = await readLayout();
       return (
@@ -402,6 +372,8 @@ export async function verifyNativeLayout({
     await assertInputsUnchanged();
   } catch (error) {
     errors.push(error);
+    await recordEndLayout("failure_before_cleanup");
+    await recordFocus("failure_before_cleanup");
   } finally {
     for (const cleanup of [
       async () => {
@@ -436,6 +408,7 @@ export async function verifyNativeLayout({
     }
   }
   if (errors.length) {
+    console.error("Native layout End geometry:", JSON.stringify(endLayouts));
     if (traceRequested)
       console.error(
         "Native layout focus trace:",
