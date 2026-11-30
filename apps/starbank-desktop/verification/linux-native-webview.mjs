@@ -59,6 +59,7 @@ import {
   verifyRestoredManualCollection,
 } from "./linux-manual-root.mjs";
 import { verifySaveMenu, verifyToolsMenu } from "./linux-menus.mjs";
+import { verifyQueuedOpenFailure } from "./linux-queued-open-failure.mjs";
 import { verifyRawEditing } from "./linux-raw-editor.mjs";
 import {
   verifySidebarLayout,
@@ -1535,6 +1536,33 @@ async function run(
       await requestGtkWindowClose(closeSender);
       await waitForWindowGone("StarBank Reloaded");
       await assertAccountInputsUnchanged();
+    },
+  );
+  const failedOpenCurrent = "Current.SC2Bank";
+  const failedOpenBroken = "Broken.SC2Bank";
+  const failedOpenLast = "Last.SC2Bank";
+  await withNativeSession(
+    application,
+    "malformed queued bank after native Discard",
+    [
+      [failedOpenCurrent, bank("001")],
+      [failedOpenBroken, Buffer.from("<Bank><", "utf8")],
+      [failedOpenLast, bank("099")],
+    ],
+    async (command, { assertInputsUnchanged }) => {
+      await verifyQueuedOpenFailure({
+        command,
+        waitFor,
+        controls: editorControls(command),
+        currentName: failedOpenCurrent,
+        brokenName: failedOpenBroken,
+        lastName: failedOpenLast,
+        discardOpen: discardGtkDirtyOpen,
+        assertInputsUnchanged,
+      });
+      await requestGtkWindowClose(closeSender);
+      await discardGtkDirtyClose();
+      await assertInputsUnchanged();
     },
   );
 }
