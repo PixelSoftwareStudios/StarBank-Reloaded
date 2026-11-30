@@ -192,6 +192,98 @@ export async function verifySnapshotRefresh(
     await context.close();
   }
   await verifyTerminalSnapshotRecovery(browser, url, bankPicker, viewport);
+  await verifyPendingBulkSnapshotRecovery(browser, url, bankPicker, viewport);
+}
+
+async function verifyPendingBulkSnapshotRecovery(
+  browser,
+  url,
+  bankPicker,
+  viewport,
+) {
+  const context = await browser.newContext({ viewport });
+  try {
+    await installProjectionFault(context, false);
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    await page.goto(url);
+    const initial =
+      '<Bank><Section name="Player"><Key name="Gold"><Value int="001"/></Key><Key name="Rank"><Value int="002"/></Key></Section></Bank>';
+    await bankPicker(page)("BulkSnapshotRefresh.SC2Bank", initial);
+    const gold = page.getByRole("textbox", { name: "Gold · Value value" });
+    const bulk = page.getByRole("textbox", { name: "Set value for 2 rows" });
+    const apply = page.getByRole("button", {
+      name: "Apply edits",
+      exact: true,
+    });
+    const stage = page.getByRole("button", {
+      name: "Stage values",
+      exact: true,
+    });
+    const discardBulk = page.getByRole("button", {
+      name: "Discard bulk input",
+    });
+    const refresh = page.getByRole("button", { name: "Refresh editor" });
+    const snapshot = () =>
+      page.evaluate(() => globalThis.fixtureSnapshotRefresh);
+
+    await gold.fill(stagedValue);
+    for (const name of ["Gold", "Rank"])
+      await page
+        .getByRole("checkbox", { name: `Select ${name} · Value` })
+        .check();
+    await bulk.fill("1,234");
+    await apply.click();
+    await refresh.and(page.locator(":enabled")).waitFor();
+    const before = await snapshot();
+    assert(before.failed);
+    assert.equal(
+      before.commands.filter(({ kind }) => kind === "set_values").length,
+      1,
+    );
+    assert(!before.commands.some(({ kind }) => kind === "prepare"));
+    await stage.waitFor({ state: "hidden" });
+    assert(
+      await discardBulk.isEnabled(),
+      "Pending bulk text must remain discardable during snapshot recovery",
+    );
+    await discardBulk.click();
+    await discardBulk.waitFor({ state: "hidden" });
+    assert.deepEqual(await snapshot(), before);
+
+    await refresh.click();
+    await refresh.waitFor({ state: "hidden" });
+    await page.getByText("Review Table draft", { exact: true }).click();
+    assert.deepEqual(
+      JSON.parse(
+        await page
+          .getByRole("textbox", { name: "Original Table draft" })
+          .inputValue(),
+      ),
+      [{ section: "Player", field: "Gold · Value", value: stagedValue }],
+    );
+    assert.deepEqual(
+      (await snapshot()).commands.slice(before.commands.length),
+      ["snapshot", "raw_text"].map((kind) => ({
+        kind,
+        document_id: before.failed.document_id,
+        expected_revision: before.failed.revision,
+      })),
+    );
+    await page
+      .getByRole("button", { name: "Discard draft", exact: true })
+      .click();
+    assert.equal(await bulk.inputValue(), "");
+    await page.getByRole("tab", { name: "Raw View" }).click();
+    const raw = page.getByRole("textbox", { name: "Bank XML" });
+    await raw.waitFor();
+    assert.equal(
+      await raw.textContent(),
+      initial.replace('int="001"', `int="${acceptedValue}"`),
+    );
+  } finally {
+    await context.close();
+  }
 }
 
 async function verifyTerminalSnapshotRecovery(

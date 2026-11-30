@@ -236,6 +236,7 @@ export function BankEditor({
   const tablePanel = useRef<HTMLDivElement>(null);
   const tableEditor = useRef<TableEditorHandle>(null);
   const [retainTable, setRetainTable] = useState(false);
+  const [bulkInput, setBulkInput] = useState({ value: "", staged: "" });
   const rawEditor = useRef<RawEditorHandle>(null);
   const [retainedRawRevision, setRetainedRawRevision] = useState<string>();
   const [rawRestart, setRawRestart] = useState(false);
@@ -298,9 +299,13 @@ export function BankEditor({
     nextView: EditorView;
   }>();
   const hasDraft = draft !== undefined || profileDraft !== undefined;
-  const pending = editsBlocked || hasDraft;
+  const bulkDraft =
+    bulkInput.value === bulkInput.staged ? undefined : bulkInput.value;
+  const hasBulkInput = bulkDraft !== undefined;
+  const pending = editsBlocked || hasDraft || hasBulkInput;
   const outputDisabled =
     editsBlocked ||
+    hasBulkInput ||
     Boolean(profileDraft) ||
     stale ||
     (tableDraft !== undefined && (!onEditValues || hasInvalidTableEdits)) ||
@@ -309,9 +314,10 @@ export function BankEditor({
     onDraftChange?.(
       draft !== undefined ||
         profileDraft !== undefined ||
-        structureDraft !== undefined,
+        structureDraft !== undefined ||
+        bulkDraft !== undefined,
     );
-  }, [draft, profileDraft, structureDraft, onDraftChange]);
+  }, [draft, profileDraft, structureDraft, bulkDraft, onDraftChange]);
 
   const simpleVisible = selectedView === "simple";
   const staleProfile =
@@ -415,22 +421,25 @@ export function BankEditor({
   }
 
   function stageValues(rows: readonly EditorRow[], value: string) {
-    setDraft((current) => {
-      if (
-        profileDraft ||
-        current?.kind === "raw" ||
-        (current && current.revision !== document.revision)
-      )
-        return current;
-      const values = new Map(current?.values);
-      for (const row of rows) {
-        if (value === row.value) values.delete(row.id);
-        else values.set(row.id, value);
-      }
-      return values.size > 0
+    const current = getDraft();
+    if (
+      editsBlocked ||
+      profileDraft ||
+      current?.kind === "raw" ||
+      (current && current.revision !== document.revision)
+    )
+      return false;
+    const values = new Map(current?.values);
+    for (const row of rows) {
+      if (value === row.value) values.delete(row.id);
+      else values.set(row.id, value);
+    }
+    setDraft(
+      values.size > 0
         ? { kind: "table", revision: document.revision, values }
-        : undefined;
-    });
+        : undefined,
+    );
+    return true;
   }
 
   function showView(nextView: EditorView) {
@@ -827,6 +836,21 @@ export function BankEditor({
               !profileDraft
             }
             onChange={stageValues}
+            bulkInput={{
+              value: bulkInput.value,
+              onChange: (value) => setBulkInput({ ...bulkInput, value }),
+              onStage: (rows) => {
+                if (stageValues(rows, bulkInput.value))
+                  setBulkInput({
+                    value: bulkInput.value,
+                    staged: bulkInput.value,
+                  });
+              },
+              onSelectSection: () => {
+                if (!editsBlocked && !hasBulkInput && bulkInput.value)
+                  setBulkInput({ value: "", staged: "" });
+              },
+            }}
             layout={settings?.sectionsLayout}
             groupNumbers={settings?.groupNumbers}
             actionsDisabled={pending}
@@ -966,6 +990,24 @@ export function BankEditor({
           />
         )}
       </Suspense>
+
+      {hasBulkInput && (
+        <div className="editor-draft-actions flex flex-wrap items-center gap-2 border-t border-line pt-2">
+          <p className={draftStatusClasses} role="status">
+            Stage values in Table View or discard the bulk input.
+          </p>
+          <button
+            className={buttonClasses()}
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              setBulkInput({ ...bulkInput, value: bulkInput.staged })
+            }
+          >
+            Discard bulk input
+          </button>
+        </div>
+      )}
 
       {profileDraft && (
         <div className="editor-draft-actions flex flex-wrap items-center gap-2 border-t border-line pt-2">

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { verifyBulkDraftNavigation } from "./bulk-draft-navigation.mjs";
 import { verifyDiffContext } from "./diff-context.mjs";
 import { verifyTableDraftSwitch } from "./draft-switch.mjs";
 import { verifyDropImport } from "./drop-import.mjs";
@@ -577,6 +578,14 @@ async function verify(name) {
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
     await verifyAcceptedOpenRecovery(browser, server.url, bankPicker, viewport);
+    const bulkDraftPage = await context.newPage();
+    try {
+      await bulkDraftPage.setViewportSize(viewport);
+      await bulkDraftPage.goto(server.url);
+      await verifyBulkDraftNavigation(bulkDraftPage, bankPicker(bulkDraftPage));
+    } finally {
+      await bulkDraftPage.close();
+    }
     const tableDraftPage = await context.newPage();
     try {
       await tableDraftPage.setViewportSize(viewport);

@@ -55,6 +55,7 @@ export function TableEditor({
   validationError,
   canEdit,
   onChange,
+  bulkInput,
   layout = "separate",
   groupNumbers = false,
   actionsDisabled,
@@ -68,6 +69,12 @@ export function TableEditor({
   validationError?: string;
   canEdit: boolean;
   onChange: (rows: readonly EditorRow[], value: string) => void;
+  bulkInput: {
+    value: string;
+    onChange: (value: string) => void;
+    onStage: (rows: readonly EditorRow[]) => void;
+    onSelectSection: () => void;
+  };
   layout?: "separate" | "unified";
   groupNumbers?: boolean;
   actionsDisabled?: boolean;
@@ -83,7 +90,6 @@ export function TableEditor({
     new Set(),
   );
   const selectionAnchor = useRef<string | undefined>(undefined);
-  const [bulkValue, setBulkValue] = useState("");
   const editing = useNumericEditingFocus();
   const [revealed, setRevealed] = useState<{
     rowId: string;
@@ -412,7 +418,7 @@ export function TableEditor({
                   setSectionId(item.id);
                   selectionAnchor.current = undefined;
                   setSelectedRows(new Set());
-                  setBulkValue("");
+                  bulkInput.onSelectSection();
                 }}
               >
                 {item.name || "Unnamed section"}
@@ -479,9 +485,9 @@ export function TableEditor({
                   <input
                     className={`${tableFieldClasses} block w-full`}
                     placeholder={mixedValues ? "Mixed values" : undefined}
-                    value={bulkValue}
+                    value={bulkInput.value}
                     onChange={(event) =>
-                      setBulkValue(event.currentTarget.value)
+                      bulkInput.onChange(event.currentTarget.value)
                     }
                     disabled={!sameType}
                   />
@@ -490,7 +496,7 @@ export function TableEditor({
                   className={buttonClasses()}
                   type="button"
                   disabled={!sameType}
-                  onClick={() => onChange(selected, bulkValue)}
+                  onClick={() => bulkInput.onStage(selected)}
                 >
                   Stage values
                 </button>
