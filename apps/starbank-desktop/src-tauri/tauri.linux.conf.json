@@ -5,13 +5,25 @@
     "category": "Utility",
     "shortDescription": "Local StarCraft II bank file editor",
     "longDescription": "Inspect and edit bank files in table and XML views, keep backups, and verify bank signatures locally.",
+    "fileAssociations": [
+      {
+        "ext": ["sc2bank"],
+        "mimeType": "application/x-sc2bank"
+      }
+    ],
     "linux": {
       "deb": {
         "section": "utils",
-        "desktopTemplate": "linux/starbank.desktop"
+        "desktopTemplate": "linux/starbank.desktop",
+        "files": {
+          "/usr/share/mime/packages/starbank-sc2bank.xml": "linux/starbank-sc2bank.xml"
+        }
       },
       "rpm": {
-        "desktopTemplate": "linux/starbank.desktop"
+        "desktopTemplate": "linux/starbank.desktop",
+        "files": {
+          "/usr/share/mime/packages/starbank-sc2bank.xml": "linux/starbank-sc2bank.xml"
+        }
       }
     }
   }

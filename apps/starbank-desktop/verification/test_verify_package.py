@@ -6,7 +6,7 @@ import struct
 import tempfile
 import unittest
 
-from verify_package import verify_debian, verify_macos
+from verify_package import BANK_MIME_SOURCE, verify_debian, verify_macos
 
 VERSION = "0.1.0"
 DOCUMENT_TYPE = {
@@ -23,8 +23,9 @@ IMPORTED_TYPE = {
 LAUNCHER = """[Desktop Entry]
 Name=StarBank Reloaded
 Type=Application
-Exec=starbank-desktop
+Exec=starbank-desktop %F
 Icon=starbank-desktop
+MimeType=application/x-sc2bank;
 Terminal=false
 Categories=Utility;
 """
@@ -72,6 +73,7 @@ Description: Local bank file editor
 """
         self.write("DEBIAN/control", control.encode())
         self.write("usr/share/applications/starbank-reloaded.desktop", launcher.encode())
+        self.write("usr/share/mime/packages/starbank-sc2bank.xml", BANK_MIME_SOURCE.read_bytes())
         self.write("usr/share/icons/hicolor/256x256/apps/starbank-desktop.png", b"\x89PNG\r\n\x1a\n")
         elf_header = b"\x7fELF\x02\x01\x01" + bytes(9) + struct.pack("<HHI", 3, machine, 1) + bytes(40)
         self.write("usr/bin/starbank-desktop", elf_header).chmod(0o755)
@@ -111,9 +113,29 @@ Description: Local bank file editor
         with self.assertRaisesRegex(ValueError, "needs GTK3 and WebKitGTK"):
             verify_debian(self.root, VERSION, "X64")
 
-    def test_debian_launcher_cannot_advertise_an_association(self):
-        self.debian(launcher=LAUNCHER + "MimeType=application/x-sc2bank;\n")
-        with self.assertRaisesRegex(ValueError, "leave file association to the user"):
+    def test_debian_launcher_requires_separate_file_arguments(self):
+        self.debian(launcher=LAUNCHER.replace(" %F", ' "%F"'))
+        with self.assertRaisesRegex(ValueError, "Desktop Entry Exec"):
+            verify_debian(self.root, VERSION, "X64")
+
+    def test_debian_launcher_accepts_only_bank_mime(self):
+        self.debian(launcher=LAUNCHER.replace("application/x-sc2bank;", "application/xml;"))
+        with self.assertRaisesRegex(ValueError, "Desktop Entry MimeType"):
+            verify_debian(self.root, VERSION, "X64")
+
+    def test_debian_mime_definition_must_match_its_source(self):
+        self.debian()
+        self.write("usr/share/mime/packages/starbank-sc2bank.xml", b"<mime-info/>")
+        with self.assertRaisesRegex(ValueError, "MIME definition differs"):
+            verify_debian(self.root, VERSION, "X64")
+
+    def test_debian_cannot_add_a_default_application(self):
+        self.debian()
+        self.write(
+            "etc/xdg/gnome-mimeapps.list",
+            b"[Default Applications]\napplication/x-sc2bank=starbank-reloaded.desktop;\n",
+        )
+        with self.assertRaisesRegex(ValueError, "leave default application choices"):
             verify_debian(self.root, VERSION, "X64")
 
     def test_debian_package_cannot_introduce_install_hooks(self):

@@ -18,6 +18,9 @@ EXECUTABLE = "starbank-desktop"
 BUNDLE_ID = "org.starbank-reloaded.desktop"
 BANK_EXTENSION = "SC2Bank"
 BANK_UTI = "org.starbank-reloaded.sc2bank"
+BANK_MIME = "application/x-sc2bank"
+BANK_MIME_FILE = "starbank-sc2bank.xml"
+BANK_MIME_SOURCE = Path(__file__).resolve().parents[1] / "src-tauri/linux" / BANK_MIME_FILE
 DEBIAN_RUNTIME_PACKAGES = {"libgtk-3-0", "libwebkit2gtk-4.1-0"}
 DEBIAN_ARCH = {"X64": "amd64", "ARM64": "arm64"}
 ELF_MACHINE = {"X64": 62, "ARM64": 183}  # EM_X86_64, EM_AARCH64
@@ -148,16 +151,34 @@ def verify_debian(payload, version, architecture):
     expected = {
         "Type": "Application",
         "Name": PRODUCT,
-        "Exec": EXECUTABLE,
+        "Exec": f"{EXECUTABLE} %F",
         "Icon": EXECUTABLE,
+        "MimeType": f"{BANK_MIME};",
         "Terminal": "false",
     }
     for key, value in expected.items():
         require(entry.get(key) == value, f"Desktop Entry {key} must be {value!r}")
     require("Utility" in entry.get("Categories", "").split(";"), "Expected Utility category")
+    mime_packages = share / "mime/packages"
     require(
-        "MimeType" not in entry and not (share / "mime/packages").exists(),
-        "Linux package must leave file association to the user",
+        not (share / "mime").is_symlink()
+        and not mime_packages.is_symlink()
+        and {path.name for path in (share / "mime").iterdir()} == {"packages"}
+        and {path.name for path in mime_packages.iterdir()} == {BANK_MIME_FILE},
+        "Expected only the StarCraft II bank MIME definition",
+    )
+    expected_mime = BANK_MIME_SOURCE.read_bytes()
+    with plain_file(mime_packages / BANK_MIME_FILE).open("rb") as bank_mime:
+        require(
+            bank_mime.read(len(expected_mime) + 1) == expected_mime,
+            "The packaged bank MIME definition differs from the source",
+        )
+    require(
+        not any(
+            any(payload.rglob(pattern))
+            for pattern in ("*mimeapps.list", "defaults.list", "mimeinfo.cache")
+        ),
+        "The Debian package must leave default application choices to the user",
     )
 
     icons = sorted(share.glob(f"icons/hicolor/*/apps/{EXECUTABLE}.png"))

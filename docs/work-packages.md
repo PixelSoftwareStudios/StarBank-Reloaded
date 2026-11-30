@@ -204,6 +204,7 @@ Depends on: 12,13,14,15.
 - [x] Qualify the dormant Windows running-instance transport with five headless native probes. [Windows transport evidence](../crates/platform/starbank-instance/verification/WINDOWS_INSTANCE.md#hosted-native-qualification)
 - [x] Wire Windows launch delivery into the guarded app queue and verify it with a real pipe and a windowless Tauri runtime. [Native app integration](../crates/platform/starbank-instance/verification/WINDOWS_INSTANCE.md#desktop-integration)
 - [x] Qualify exact-DEB dependency retrieval on fresh pinned Ubuntu 24.04 x64/arm64 containers: offline missing-dependency refusal, independent APT resolution, payload/loader checks and owned container-package purge. Both steps passed at `9b403fd`; the full matrix was pending. [Minimal Ubuntu evidence](verification/DISTRIBUTION.md#minimal-ubuntu-debian-dependency-qualification)
+- [ ] Qualify optional Linux MIME candidate registration, exact file arguments and preserved explicit defaults on both Debian architectures. Implementation and local static checks are recorded; actual hosted package/GIO runs remain pending. [Association scope](verification/DISTRIBUTION.md#optional-linux-file-association)
 - [ ] Verify signed packages, Windows Explorer Open With visibility and open flows, installed macOS open flows, and release licensing.
 - [ ] Implement and verify: REQ-DIST-01.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).

@@ -85,6 +85,7 @@ package=/tmp/starbank.deb
 package_name=starbank-reloaded
 binary=/usr/bin/starbank-desktop
 launcher=/usr/share/applications/starbank-reloaded.desktop
+bank_mime=/usr/share/mime/packages/starbank-sc2bank.xml
 
 fail() {
   printf '%s\n' "$1" >&2
@@ -111,7 +112,7 @@ assert_no_build_or_display_tools() {
 }
 
 assert_no_payload() {
-  for path in "$binary" "$launcher"; do
+  for path in "$binary" "$launcher" "$bank_mime"; do
     [ ! -e "$path" ] && [ ! -L "$path" ] || fail "Unexpected existing payload: $path."
   done
 }
@@ -123,7 +124,7 @@ assert_package_state() {
 }
 
 assert_payload() {
-  for path in "$binary" "$launcher"; do
+  for path in "$binary" "$launcher" "$bank_mime"; do
     [ -f "$path" ] && [ ! -L "$path" ] || fail "Expected a regular package file: $path."
     [ "$(dpkg-query -S "$path")" = "$package_name: $path" ] ||
       fail "Unexpected package file owner: $path."
@@ -131,7 +132,9 @@ assert_payload() {
   [ -x "$binary" ] || fail 'The installed binary is not executable.'
   [ "$(sha256_of "$binary")" = "$binary_hash" ] || fail 'The installed binary differs from the DEB.'
   [ "$(sha256_of "$launcher")" = "$launcher_hash" ] || fail 'The installed launcher differs from the DEB.'
-  grep -Fxq 'Exec=starbank-desktop' "$launcher" || fail 'Unexpected desktop launcher command.'
+  [ "$(sha256_of "$bank_mime")" = "$bank_mime_hash" ] || fail 'The installed MIME definition differs from the DEB.'
+  grep -Fxq 'Exec=starbank-desktop %F' "$launcher" || fail 'Unexpected desktop launcher command.'
+  grep -Fxq 'MimeType=application/x-sc2bank;' "$launcher" || fail 'Unexpected desktop launcher MIME type.'
   [ "$(command -v starbank-desktop)" = "$binary" ] || fail 'The launcher command did not resolve.'
 }
 
@@ -180,12 +183,13 @@ for hook in preinst postinst prerm postrm triggers; do
   path="$payload/DEBIAN/$hook"
   [ ! -e "$path" ] && [ ! -L "$path" ] || fail "Unexpected package installation hook: $hook."
 done
-for path in "$payload$binary" "$payload$launcher"; do
-  [ -f "$path" ] && [ ! -L "$path" ] || fail 'Expected a regular binary and launcher in the DEB.'
+for path in "$payload$binary" "$payload$launcher" "$payload$bank_mime"; do
+  [ -f "$path" ] && [ ! -L "$path" ] || fail "Expected a regular DEB payload file: $path."
 done
 binary_hash=$(sha256_of "$payload$binary")
 launcher_hash=$(sha256_of "$payload$launcher")
-printf '%s %s\n' "$binary_hash" "$binary" "$launcher_hash" "$launcher"
+bank_mime_hash=$(sha256_of "$payload$bank_mime")
+printf '%s %s\n' "$binary_hash" "$binary" "$launcher_hash" "$launcher" "$bank_mime_hash" "$bank_mime"
 rm -r -- "$payload"
 
 case $mode in
