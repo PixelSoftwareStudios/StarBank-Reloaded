@@ -180,7 +180,7 @@ case $mode in
     assert_payload
     ;;
   apt-runtime-install)
-    apt-get update </dev/null
+    apt-get -o APT::Update::Error-Mode=any update </dev/null
     apt-get install --yes --no-install-recommends "$package" </dev/null
     apt-get check </dev/null
     assert_clean_package_database
