@@ -23,6 +23,6 @@ pub use parse::parse;
 pub use serialize::{ValueEdit, serialize, validate_value_scalar};
 pub use signature::replace_signature;
 pub use structural::{
-	StructuralEdit, StructuralEditError, StructuralEditResult, StructuralIdMap, StructuralNodeId,
-	apply_structural_edit,
+	ChildContainer, StructuralEdit, StructuralEditError, StructuralEditResult, StructuralIdMap,
+	StructuralNodeId, apply_structural_edit,
 };

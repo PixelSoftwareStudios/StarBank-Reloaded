@@ -5,9 +5,11 @@ use crate::{
 	ValueId, ValueKind, ValueNode, parse,
 };
 
+mod anchor;
 mod ids;
 mod source;
 
+pub use anchor::ChildContainer;
 pub use ids::{StructuralIdMap, StructuralNodeId};
 
 use ids::InsertedAt;
