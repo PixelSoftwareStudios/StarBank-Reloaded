@@ -114,6 +114,12 @@ The same headless, offline locked sequence rebuilt the optimized app with the le
 
 Source executables before and after bundling and the packaged payload each measured 16,216,576 bytes with SHA-256 `01f74f6f4b325d47cc2a9ab59557c4cb977a7adaa481e034e4faff7873f961cb`. The app's three files total 16,221,858 bytes; plist/icon hashes are unchanged. Receipt SHA-256: `87b92f404b49a2f39cbd135b596ce9506e7dd08e97f092bcfaa94bd1b40ae8a0`. This is a verified unsigned local package observation, not a performance-budget claim, app launch, installed-open test, distribution signing or notarization.
 
+## Local optimized macOS app at `9f10299`
+
+The guarded headless build refreshed the app with the accessible Tools refusal at `9f10299`; the other new changes are verification fixtures. The previous source executable and exact three-file app inventory were checked before replacement. Rust 1.100.0 completed the offline locked build in 32.71 seconds with three jobs, actual optimization level 3, debug assertions/test profile off and `custom-protocol`, `default`, `desktop` features. Node 24.22.3/Vite 8.3.8, Tauri CLI 2.12.6 unsigned existing-binary bundling and the static ARM64 verifier passed. Fifty existing RFD warnings remained.
+
+Source executables before/after bundling and the packaged payload each measured 16,216,576 bytes with SHA-256 `fa5f15e281daa8409d16f5359c530cef5d7f0f9f9a3e4608f03a198942bba26c`. The three-file app total remains 16,221,858 bytes with unchanged plist/icon hashes. Receipt SHA-256: `ba09a0226b8f197542725cb647f16f4471662fa0dfbf16b96280270604a0b786`. No native app, Finder or game was launched, and no distribution signing or notarization occurred. Native accessibility and installed-open acceptance remain separate.
+
 ## Optional Linux file association
 
 For WP-16 / REQ-DIST-01, the Linux package now advertises `application/x-sc2bank` with a case-insensitive `.sc2bank` glob and `Exec=starbank-desktop %F`. Debian and RPM file maps include the single XML definition; RPM packaging remains unqualified. The package contains no MIME default files, generated association caches or maintainer hooks. Existing startup argument handling remains unchanged.
