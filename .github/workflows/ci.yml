@@ -465,6 +465,9 @@ jobs:
           node --test
           apps/starbank-desktop/verification/linux-gtk-dialog.test.mjs
           apps/starbank-desktop/verification/native-performance/linux-performance.test.mjs
+      - name: Build the native backup-copy fixture CLI
+        if: runner.os == 'Linux'
+        run: cargo build --locked --target-dir target -p starbank-cli --bin starbank
       - name: Exercise the real Linux WebView headlessly
         if: runner.os == 'Linux'
         timeout-minutes: 3
@@ -496,7 +499,8 @@ jobs:
             ' starbank-native-accessibility \
             apps/starbank-desktop/verification/linux-native-webview.mjs \
             /usr/bin/starbank-desktop "$RUNNER_TEMP/starbank-close-window" \
-            "$RUNNER_TEMP/starbank-clipboard-read" "$RUNNER_TEMP/starbank-accessibility"
+            "$RUNNER_TEMP/starbank-clipboard-read" "$RUNNER_TEMP/starbank-accessibility" \
+            "$PWD/target/debug/starbank"
       - name: Build the unsigned NSIS installer
         if: runner.os == 'Windows'
         run: pnpm --filter starbank-desktop exec tauri build --bundles nsis --no-sign --debug -- --locked

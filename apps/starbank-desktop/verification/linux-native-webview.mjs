@@ -24,12 +24,17 @@ import {
   verifySystemDarkPreference,
 } from "./linux-appearance.mjs";
 import {
+  prepareBackupCopyFixture,
+  verifyInstalledBackupCopy,
+} from "./linux-backup-copy.mjs";
+import {
   verifyBackupPreferencesRestart,
   verifyBackupPreferencesSelection,
 } from "./linux-backup-preferences.mjs";
 import { verifyClipboardXml } from "./linux-clipboard.mjs";
 import { verifyExternalSigning } from "./linux-external-signing.mjs";
 import {
+  cancelGtkBackupCopy,
   cancelGtkDirtyClose,
   cancelGtkDirtyOpen,
   cancelGtkDraftClose,
@@ -38,6 +43,7 @@ import {
   cancelGtkManualFolderSelection,
   cancelGtkSaveAsOnClose,
   cancelGtkSaveAsOnOpen,
+  chooseGtkBackupCopyDestination,
   chooseGtkExportDestination,
   chooseGtkExternalSigningSource,
   chooseGtkManagedBackupDirectory,
@@ -50,6 +56,7 @@ import {
   requestGtkWindowClose,
   saveGtkDirtyCloseAs,
   saveGtkDirtyOpenAs,
+  waitForGtkBackupCopyChooserReleased,
   waitForGtkExportChooserReleased,
   waitForGtkExternalSourceChooserReleased,
   waitForGtkManagedBackupChooserReleased,
@@ -940,6 +947,7 @@ async function run(
   closeSender,
   clipboardReader,
   accessibilityProbe,
+  cli,
 ) {
   async function assertGtkLocation(option, text) {
     const { stdout } = await execFileAsync(accessibilityProbe, [option, text], {
@@ -1690,6 +1698,36 @@ async function run(
     },
     { configHome: backupConfigHome },
   );
+  await using backupCopyDirectory = await mkdtempDisposable(
+    join(tmpdir(), "starbank-linux-backup-copy-"),
+  );
+  const backupCopyFixture = await prepareBackupCopyFixture(
+    cli,
+    backupCopyDirectory.path,
+  );
+  await withNativeSession(
+    application,
+    "verified backup-copy chooser Cancel and Accept",
+    [],
+    async (command) => {
+      await verifyInstalledBackupCopy({
+        controls: editorControls(command),
+        waitFor,
+        fixture: backupCopyFixture,
+        cancelChooser: cancelGtkBackupCopy,
+        chooseDestination: () =>
+          chooseGtkBackupCopyDestination(backupCopyFixture.output, (text) =>
+            assertGtkLocation("--gtk-backup-copy-location", text),
+          ),
+        waitForChooserReleased: waitForGtkBackupCopyChooserReleased,
+      });
+      await requestGtkWindowClose(closeSender);
+      await discardGtkDirtyClose();
+      await waitForWindowGone("StarBank Reloaded");
+      await backupCopyFixture.assertUnchanged(true);
+    },
+    { applicationArgumentsPrefix: [backupCopyFixture.source] },
+  );
 }
 
 if (
@@ -1704,13 +1742,14 @@ if (
   assert(process.env.DISPLAY, "Start the check with xvfb-run.");
   assert.equal(
     process.argv.length,
-    6,
-    "Pass the packaged application, X11 close sender, clipboard reader and AT-SPI probe paths.",
+    7,
+    "Pass the packaged application, X11 close sender, clipboard reader, AT-SPI probe and CLI paths.",
   );
   await run(
     resolve(process.argv[2]),
     resolve(process.argv[3]),
     resolve(process.argv[4]),
     resolve(process.argv[5]),
+    resolve(process.argv[6]),
   );
 }

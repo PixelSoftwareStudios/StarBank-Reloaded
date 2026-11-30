@@ -17,6 +17,7 @@ const externalSourceTitle = "Open Bank";
 const signedCopyTitle = "Save Signed Bank Copy";
 const manualFolderTitle = "Select SC2 Bank Folder";
 const managedBackupFolderTitle = "Choose Managed Backup Folder";
+const backupCopyTitle = "Save Bank Backup Copy";
 const dirtyOpenTitle = "Save changes before opening another bank?";
 const dirtyCloseTitle = "Save changes before closing?";
 const draftCloseTitle = "Discard changes and close?";
@@ -68,11 +69,12 @@ async function chooseGtkDestination(title, destination) {
   await submitGtkPath(title, destination);
 }
 
-async function submitGtkPath(title, path) {
+async function submitGtkPath(title, path, assertLocationText) {
   const window = await focusDialog(title);
   // Without a window argument, key and type send XTEST events to the focused chooser.
   await xdotool(["key", "--clearmodifiers", "ctrl+l", "ctrl+a"]);
   await xdotool(["type", "--clearmodifiers", "--", path]);
+  if (assertLocationText) await assertLocationText(path);
   await requireFocus(window);
   await xdotool(["key", "--clearmodifiers", "Return"]);
 }
@@ -80,6 +82,25 @@ async function submitGtkPath(title, path) {
 /** Submits an unused fixture path in the real GTK Export Copy chooser. */
 export function chooseGtkExportDestination(destination) {
   return chooseGtkDestination(exportTitle, destination);
+}
+
+/** Observes the exact owned output path before accepting the backup-copy chooser. */
+export async function chooseGtkBackupCopyDestination(
+  destination,
+  assertLocationText,
+) {
+  assert(isAbsolute(destination), "The fixture destination must be absolute.");
+  assert(
+    !/\p{Cc}/u.test(destination),
+    "The fixture path cannot contain control characters.",
+  );
+  assert.equal(
+    typeof assertLocationText,
+    "function",
+    "A native Location observer is required.",
+  );
+  await assert.rejects(lstat(destination), { code: "ENOENT" });
+  await submitGtkPath(backupCopyTitle, destination, assertLocationText);
 }
 
 /** Selects an existing synthetic bank in the real GTK external-signing chooser. */
@@ -321,6 +342,14 @@ export function waitForGtkManualFolderChooserReleased() {
 
 export function waitForGtkManagedBackupChooserReleased() {
   return waitForWindowGone(managedBackupFolderTitle);
+}
+
+export function waitForGtkBackupCopyChooserReleased() {
+  return waitForWindowGone(backupCopyTitle);
+}
+
+export function cancelGtkBackupCopy() {
+  return cancelGtkDestination(backupCopyTitle);
 }
 
 async function respondToGtkPrompt(title, ...keys) {
