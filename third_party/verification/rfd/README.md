@@ -130,10 +130,25 @@ GObject finalization, absence of all retained GTK caches or a leak-free process.
 They qualify the standalone process-lifetime experiment, not this integrated
 Rust adapter. [Standalone diagnostic scope](../../../apps/starbank-desktop/verification/gtk-chooser/README.md)
 
-Integrated installed-native ordinary-keyboard proof is **pending CI**. Local
-checks and standalone repetitions do not establish that the app's ordinary
-chooser timing is fixed. The isolation path does not change the application
-screen's animation setting.
+The installed Linux WebView step subsequently passed on both x64 and arm64 at
+`e8034d8` in [run 46202908485](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46202908485)
+and, with the same picker runtime, at `f6184c5` in
+[run 46203096305](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46203096305).
+Those four installed workflow executions used a complete ordinary Slash
+press/release before the first Location observation, without the prior held-key
+mapping wait; existing Ctrl+L paths and fatal-critical handling remained enabled.
+They are not four total application sessions. This resolves the pending
+integrated proof only for those recorded Linux runners. Both runs completed all
+thirteen jobs successfully, including their separate resource measurements and
+owned package/helper cleanup.
+
+The [app dispatcher](../../../apps/starbank-desktop/src-tauri/src/native_picker.rs)
+routes seven existing picker sites to the Linux methods, retaining legacy calls
+on other platforms; that wiring is not seven independently qualified UI cases.
+The default application screen's animation setting remains unchanged. Standalone
+200-cycle evidence and earlier failed close/timing experiments remain separate.
+Wayland, actual portal dialogs, newer GTK versions, every timing condition and
+game acceptance remain unqualified. [Integrated evidence](../../../docs/verification/LINUX_EXTERNAL_SIGNING.md#integrated-ordinary-keyboard-picker-steps)
 
 The authored future fixture also uses the root Rust formatting configuration:
 

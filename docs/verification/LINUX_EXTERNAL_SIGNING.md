@@ -1,8 +1,20 @@
 # Linux external signing verification
 
-This page records the installed Linux GTK acceptance fixture for REQ-SIG-02, REQ-SIG-03, REQ-SAVE-01/02 and REQ-EDIT-07. External signing is the fifth fresh WebDriver session in the [native WebView harness](../../apps/starbank-desktop/verification/linux-native-webview.mjs). It follows editing/export/navigation, unapplied-draft close, Save As on close, and Unicode clipboard sessions. Earlier qualified workflows retain their recorded scope in the [implementation evidence](IMPLEMENTATION.md#native-unsaved-dialog-response-compatibility).
+This page records the installed Linux GTK acceptance fixture for REQ-SIG-02, REQ-SIG-03,
+REQ-SAVE-01/02 and REQ-EDIT-07. External signing is the fifth fresh WebDriver session in
+the [native WebView
+harness](../../apps/starbank-desktop/verification/linux-native-webview.mjs). It follows
+editing/export/navigation, unapplied-draft close, Save As on close, and Unicode
+clipboard sessions. Earlier qualified workflows retain their recorded scope in the
+[implementation
+evidence](IMPLEMENTATION.md#native-unsaved-dialog-response-compatibility).
 
-The fixture runs the verified Debian package's `/usr/bin/starbank-desktop` on ephemeral Ubuntu x64 and arm64 runners. Xvfb owns the display, a private D-Bus session supplies accessibility services, and each session redirects config/cache/data into its own temporary directory. `GTK_USE_PORTAL=0` selects the GTK fallback; `G_DEBUG=fatal-criticals` makes a GTK critical fail the run. Rust 1.100.0, Node 24.22.3 and pnpm 12.23.0 match the project pins. [CI workflow](../../.github/workflows/ci.yml)
+The fixture runs the verified Debian package's `/usr/bin/starbank-desktop` on ephemeral
+Ubuntu x64 and arm64 runners. Xvfb owns the display, a private D-Bus session supplies
+accessibility services, and each session redirects config/cache/data into its own
+temporary directory. `GTK_USE_PORTAL=0` selects the GTK fallback;
+`G_DEBUG=fatal-criticals` makes a GTK critical fail the run. Rust 1.100.0, Node 24.22.3
+and pnpm 12.23.0 match the project pins. [CI workflow](../../.github/workflows/ci.yml)
 
 ## Independent synthetic vector
 
@@ -95,8 +107,55 @@ preserve the environment and scope.
 This supports a transition-related hypothesis and demonstrates that a
 reproduction does not require the app's full event-loop lifecycle. It does not
 establish a product fix. GTK settings apply across a screen, and the native
-chooser exposes no supported per-dialog animation control. The desktop app's
-animation behavior is unchanged; the ordinary-keyboard obligation remains open.
+chooser exposes no supported per-dialog animation control. The default
+application screen's animation setting is unchanged. These standalone experiments alone do not close the ordinary-keyboard obligation;
+later integrated evidence follows.
+
+## Integrated ordinary-keyboard picker steps
+
+The installed Linux WebView step passed on both x64 and arm64 at `e8034d8`
+in [run 46202908485](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46202908485)
+and again with the unchanged picker runtime at `f6184c5` in
+[run 46203096305](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46203096305).
+These are four executions of the installed WebView workflow, including four
+external-signing cases, rather than four total application sessions. Both runs
+completed all thirteen jobs successfully, including their separate resource
+measurements and owned package/helper cleanup.
+
+The [native picker dispatcher](../../apps/starbank-desktop/src-tauri/src/native_picker.rs)
+routes all seven existing picker construction sites through the opt-in Linux
+GTK methods; other platforms retain their prior native calls. The implementation
+checks ownership/setup before constructing the Native chooser, caches one
+process-lifetime X11 display context and gives each dialog an invisible,
+unrealized parent on that context. Only the isolated screen's animations are
+disabled; the default application settings remain unchanged. Setup failures are
+typed errors mapped to the existing unavailable result, while cancellation stays
+`Ok(None)`. Routing all seven sites is implementation scope, not a claim that
+each site has separate installed interaction coverage.
+[Context and proxy](../../third_party/rfd/src/backend/gtk3/picker_display.rs) ·
+[Error contract](../../third_party/rfd/src/gtk_picker_error.rs) ·
+[RFD verification](../../third_party/verification/rfd/README.md)
+
+The [Location driver](../../apps/starbank-desktop/verification/linux-gtk-dialog.mjs)
+now sends a complete ordinary Slash press/release before its first native
+Location observation. The former wait for mapped Location between keydown and
+keyup is removed. Exact text/focus checks after release, the existing Ctrl+L
+paths and fatal-critical handling remain. The successful installed steps qualify
+that ordinary-input driver with the integrated adapter on the recorded Linux
+runners; they are distinct from the standalone 100 Slash plus 100 Ctrl+L reuse
+cycles and do not turn the earlier failures into passes.
+
+In the first run, each architecture logged four complete Slash submissions,
+followed by exact native Location text and Return: two external-bank selections,
+manual collection import and relocated collection recovery. Both also passed the
+existing Ctrl+L-based Export Copy, Save As and signed-copy paths with exact output
+checks. Neither job logged a GTK/GDK/GLib critical or `WIDGET_REALIZED_FOR_EVENT`.
+[First x64 log](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46202908485/job/141158934017) ·
+[First arm64 log](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46202908485/job/141158934059)
+
+Wayland, actual portal dialogs, newer GTK versions and game acceptance remain
+unqualified. These finite runs do not establish every timing condition or replace
+the separate resource, cleanup and full-matrix results.
 
 ## Malformed context and repair
 
