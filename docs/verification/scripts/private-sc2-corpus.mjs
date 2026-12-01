@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   closeSync,
   fstatSync,
+  lstatSync,
+  opendirSync,
   openSync,
   readSync,
   realpathSync,
@@ -17,6 +19,7 @@ const documentLimit = 8 * 1024 * 1024;
 const bankReportLimit = 16 * documentLimit;
 const archiveLimit = 512 * 1024 * 1024;
 const maxCases = 512;
+const maxDirectoryEntries = 4096;
 const sha256Pattern = /^[0-9a-f]{64}$/;
 const origins = new Set(["synthetic", "owner_file", "game"]);
 const encodings = new Set(["utf-8", "utf-16le", "utf-16be"]);
@@ -44,12 +47,22 @@ function regularFile(path) {
   return path;
 }
 
+function identity({ dev, ino, mode, size, mtimeNs, ctimeNs }) {
+  return { dev, ino, mode, size, mtimeNs, ctimeNs };
+}
+
 function capture(path, limit, digestOnly = false) {
   regularFile(path);
   const fd = openSync(path, "r");
   try {
-    const size = fstatSync(fd).size;
-    requireCheck(size <= limit, "input exceeds the verifier limit");
+    const observed = fstatSync(fd, { bigint: true });
+    requireCheck(observed.isFile(), "expected a regular local file");
+    requireCheck(
+      observed.size <= BigInt(limit),
+      "input exceeds the verifier limit",
+    );
+    const size = Number(observed.size);
+    const stamp = identity(observed);
     const bytes = Buffer.alloc(digestOnly ? Math.min(size, 64 * 1024) : size);
     const digest = createHash("sha256");
     for (let offset = 0; offset < size; ) {
@@ -69,10 +82,42 @@ function capture(path, limit, digestOnly = false) {
       readSync(fd, Buffer.alloc(1), 0, 1, size) === 0,
       "input grew while being read",
     );
-    return { sha256: digest.digest("hex"), size, bytes };
+    requireCheck(
+      isDeepStrictEqual(identity(fstatSync(fd, { bigint: true })), stamp),
+      "input changed while being read",
+    );
+    return { sha256: digest.digest("hex"), size, bytes, stamp };
   } finally {
     closeSync(fd);
   }
+}
+
+function directoryState(path) {
+  const observed = lstatSync(path, { bigint: true });
+  requireCheck(observed.isDirectory(), "expected a private fixture directory");
+  const stamp = identity(observed);
+  const entries = [];
+  const directory = opendirSync(path, { encoding: "buffer" });
+  try {
+    for (
+      let entry = directory.readSync();
+      entry;
+      entry = directory.readSync()
+    ) {
+      requireCheck(
+        entries.length < maxDirectoryEntries,
+        "fixture directory exceeds the verifier limit",
+      );
+      entries.push(entry.name.toString("hex"));
+    }
+  } finally {
+    directory.closeSync();
+  }
+  requireCheck(
+    isDeepStrictEqual(identity(lstatSync(path, { bigint: true })), stamp),
+    "fixture directory changed while being read",
+  );
+  return { stamp, entries: entries.sort() };
 }
 
 function selectedPath(folder, name) {
@@ -187,6 +232,8 @@ function verifyBank(engineClass, native, bytes, entry) {
 
   const engine = new engineClass();
   const transcript = [];
+  let exportSha256;
+  let signedSha256;
   function dispatch(kind, payload, active, attachment) {
     const control = JSON.stringify(
       request(kind, transcript.length + 1, payload, active),
@@ -243,6 +290,7 @@ function verifyBank(engineClass, native, bytes, entry) {
           Buffer.from(exported.bytes).equals(bytes),
         "bank export did not preserve its signature state and exact bytes",
       );
+      exportSha256 = createHash("sha256").update(exported.bytes).digest("hex");
       const reopened = dispatch(
         "open",
         context === null ? undefined : { context },
@@ -264,12 +312,12 @@ function verifyBank(engineClass, native, bytes, entry) {
           "signed output requires explicit context and an independent checksum",
         );
         const signed = dispatch("prepare", { context }, reopened.control);
+        signedSha256 =
+          signed.bytes &&
+          createHash("sha256").update(signed.bytes).digest("hex");
         requireCheck(
           resultOf(signed.control, 5, "prepared").signature_status ===
-            "valid" &&
-            signed.bytes &&
-            createHash("sha256").update(signed.bytes).digest("hex") ===
-              expected.signedSha256,
+            "valid" && signedSha256 === expected.signedSha256,
           "signed bank differed from the independent output checksum",
         );
         const reparsed = dispatch("open", { context }, undefined, signed.bytes);
@@ -281,6 +329,7 @@ function verifyBank(engineClass, native, bytes, entry) {
       }
     }
     verifyNative(native, transcript);
+    return { exportSha256, signedSha256 };
   } finally {
     engine.free();
   }
@@ -318,7 +367,7 @@ function verifyNative(native, transcript) {
   }
 }
 
-function verifyCliBank(binary, path, entry) {
+function verifyCliBank(binary, path, entry, preparations) {
   const { context, expected } = entry;
   const args = [
     path,
@@ -375,6 +424,101 @@ function verifyCliBank(binary, path, entry) {
         report.result?.sha256 === entry.sha256 &&
         report.result?.signature?.status === "valid",
       "CLI did not validate the expected signature on the exact input",
+    );
+  }
+
+  const destination = resolve(
+    dirname(path),
+    `corpus-preview-${randomUUID()}.SC2Bank`,
+  );
+  requireAbsentPreview(destination);
+  try {
+    verifyCliPreparation(
+      binary,
+      "export",
+      [...args, "--output", destination, "--no-resign", "--dry-run"],
+      {
+        beforeSha256: entry.sha256,
+        afterSha256: preparations.exportSha256,
+        signature: expected.signatureStatus,
+        effect: "create_new",
+        destination: { display: destination, lossless: true },
+      },
+    );
+    if (preparations.signedSha256 !== undefined) {
+      verifyCliPreparation(binary, "sign", [...args, "--dry-run"], {
+        beforeSha256: entry.sha256,
+        afterSha256: preparations.signedSha256,
+        signature: "valid",
+        effect: "preview_only",
+        destination: null,
+      });
+    }
+  } finally {
+    requireAbsentPreview(destination);
+  }
+}
+
+function requireAbsentPreview(path) {
+  requireCheck(
+    lstatSync(path, { throwIfNoEntry: false }) === undefined,
+    "CLI preview destination is present",
+  );
+}
+
+function verifyCliPreparation(binary, command, args, expected) {
+  const response = run(binary, [command, ...args], {
+    maxBuffer: bankReportLimit,
+  });
+  const report = JSON.parse(response.stdout.toString("utf8"));
+  const result = report?.result;
+  requireCheck(
+    response.status === 0 &&
+      report?.schema_version === 1 &&
+      report.command === command &&
+      result?.outcome === "prepared" &&
+      result.effect?.kind === expected.effect &&
+      isDeepStrictEqual(result.destination, expected.destination) &&
+      result.backup === null &&
+      result.recovery === null,
+    "CLI dry-run did not return the expected preparation plan",
+  );
+  requireCheck(
+    result.signature === expected.signature &&
+      result.diff?.before_sha256 === expected.beforeSha256 &&
+      result.diff?.after_sha256 === expected.afterSha256 &&
+      result.diff?.source_changed ===
+        (expected.beforeSha256 !== expected.afterSha256),
+    "CLI dry-run checksum or signature differed from native and WASM",
+  );
+}
+
+function verifyBankCase(engineClass, native, cli, path, loaded, entry) {
+  const folder = dirname(path);
+  const before = directoryState(folder);
+  try {
+    const preparations = verifyBank(engineClass, native, loaded.bytes, entry);
+    if (entry.context === null) return {};
+    verifyCliBank(cli, path, entry, preparations);
+    return preparations;
+  } finally {
+    requireCheck(
+      realpathSync(path) === path &&
+        isDeepStrictEqual(
+          identity(lstatSync(path, { bigint: true })),
+          loaded.stamp,
+        ),
+      "bank source identity or metadata changed during verification",
+    );
+    const current = capture(path, documentLimit, true);
+    requireCheck(
+      current.sha256 === loaded.sha256 &&
+        isDeepStrictEqual(current.stamp, loaded.stamp),
+      "bank source bytes or identity changed during verification",
+    );
+    requireCheck(
+      isDeepStrictEqual(directoryState(folder), before),
+      "bank fixture directory changed during verification",
     );
   }
 }
@@ -464,6 +608,8 @@ async function main(args) {
     Array.from(origins, (origin) => [origin, { bank: 0, map: 0 }]),
   );
   let cliBankChecks = 0;
+  let cliExportPreviews = 0;
+  let cliSignPreviews = 0;
   let failures = 0;
   for (const [index, entry] of manifest.cases.entries()) {
     try {
@@ -478,15 +624,23 @@ async function main(args) {
       );
       const checkCliBank = bank && entry.context !== null;
       if (bank) {
-        verifyBank(WasmBankEngine, native, loaded.bytes, entry);
-        if (checkCliBank) verifyCliBank(cli, path, entry);
+        const preparations = verifyBankCase(
+          WasmBankEngine,
+          native,
+          cli,
+          path,
+          loaded,
+          entry,
+        );
+        if (preparations.exportSha256 !== undefined) cliExportPreviews += 1;
+        if (preparations.signedSha256 !== undefined) cliSignPreviews += 1;
       } else {
         verifyMap(cli, path, entry.expected);
+        requireCheck(
+          capture(path, limit, true).sha256 === entry.sha256,
+          "source bytes changed during verification",
+        );
       }
-      requireCheck(
-        capture(path, limit, true).sha256 === entry.sha256,
-        "source bytes changed during verification",
-      );
       passed[entry.source.origin][entry.kind] += 1;
       if (checkCliBank) cliBankChecks += 1;
     } catch (error) {
@@ -495,7 +649,7 @@ async function main(args) {
     }
   }
   process.stdout.write(
-    `Passed ${passed.synthetic.bank} synthetic banks, ${passed.synthetic.map} synthetic maps, ${passed.owner_file.bank} owner-supplied banks, ${passed.owner_file.map} owner-supplied maps, ${passed.game.bank} game banks and ${passed.game.map} game maps. Failed ${failures}. CLI bank checks: ${cliBankChecks}.\n`,
+    `Passed ${passed.synthetic.bank} synthetic banks, ${passed.synthetic.map} synthetic maps, ${passed.owner_file.bank} owner-supplied banks, ${passed.owner_file.map} owner-supplied maps, ${passed.game.bank} game banks and ${passed.game.map} game maps. Failed ${failures}. CLI bank checks: ${cliBankChecks}. Export dry-runs: ${cliExportPreviews}. Sign dry-runs: ${cliSignPreviews}.\n`,
   );
   if (failures) process.exitCode = 1;
 }

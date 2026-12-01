@@ -107,6 +107,20 @@ signature it runs `validate --require-signature` on the exact input. A bank
 with `context: null` uses only the protocol checkers because the CLI may
 infer a signing context from its path.
 
+For accepted banks with explicit context, the runner also compares CLI
+`export --no-resign --dry-run` against the byte-exact native/WASM export.
+When an independent signed checksum is supplied, `sign --dry-run` must
+agree with the proved signed digest and valid signature. Both receipts
+must describe the expected preparation, effect and destination with no
+backup or recovery publication. Export chooses an absent private sibling
+but never grants permission to create it. Every bank case rechecks the
+source digest, file identity, size, mode, modification/change timestamps
+and bounded immediate-directory entries and identity in a `finally`
+block, including adapter failure. At most 4,096 directory entries are
+admitted. These checks detect observed side effects; they are not a
+filesystem sandbox against an arbitrary executable. Private adapter output
+and signing identities remain suppressed.
+
 Maps specify an `expected` object with `exitStatus`, ordered
 `issueCodes`, and `metadata`. Use `null` metadata for a rejected archive.
 For example, the repository's synthetic `alpha.s2ma` expects
@@ -181,6 +195,39 @@ recorded metadata remained unchanged after these checks.
 These bank results cover the two existing owner files. Broader game-version
 coverage, documented game captures and game-side acceptance of edited files
 for REQ-SIG-03 remain open.
+
+### CLI preparation conformance controls
+
+The expanded runner passed six synthetic banks and two synthetic maps on
+macOS arm64 with Rust 1.100.0, Node 24.22.3 and wasm-bindgen 0.2.129. Fresh
+locked native CLI/protocol builds and the unchanged release WASM engine
+were used. The cases covered UTF-8 and both BOM-marked UTF-16 byte orders,
+explicit/no context, valid/unsigned/malformed signatures, an XML refusal
+and readable/refused archives. Five CLI bank checks included four exact
+export previews and two signing previews. Thirteen injected rejection
+controls failed as expected, including incorrect digests, effects and
+destinations, an unexpected output, a transient sibling and changed source
+metadata during a failed adapter call. Diagnostics remained redacted and
+owned scratch fixtures were removed. No owner files were accessed for this
+extension; the earlier two-bank evidence above has not been rerun with the
+expanded receipt checks.
+
+The committed POSIX integration regression needs the same four adapter
+paths as the runner, without a private manifest:
+
+```sh
+node docs/verification/scripts/private-sc2-corpus.test.mjs \
+  target/debug/examples/parity_protocol target/debug/starbank \
+  apps/starbank-web/src/generated/starbank_wasm.js \
+  apps/starbank-web/src/generated/starbank_wasm_bg.wasm
+```
+
+It passed all three synthetic encodings, three export/sign previews each,
+and three durable fault controls for an incorrect digest, incorrect
+effect and transient directory mutation before an adapter failure. It
+checks fixed redacted diagnostics and removes its owned temporary tree.
+The frontend CI job runs this case after building all three adapters;
+this harness does not execute on Windows or access owner data.
 
 ### Existing local cache snapshots
 

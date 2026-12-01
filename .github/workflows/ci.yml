@@ -291,6 +291,12 @@ jobs:
           cargo build --locked --target-dir target -p starbank-editor --example parity_protocol
       - name: Compare native, release WASM and CLI bank output
         run: node apps/starbank-web/test/adapter-parity.mjs
+      - name: Verify private corpus dry-run checks with synthetic controls
+        run: >-
+          node docs/verification/scripts/private-sc2-corpus.test.mjs
+          target/debug/examples/parity_protocol target/debug/starbank
+          apps/starbank-web/src/generated/starbank_wasm.js
+          apps/starbank-web/src/generated/starbank_wasm_bg.wasm
       - name: Install pinned Playwright browsers and dependencies
         run: pnpm --filter starbank-web exec playwright install --with-deps chromium firefox webkit
       - name: Test the production desktop renderer with synthetic IPC
