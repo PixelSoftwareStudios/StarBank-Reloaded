@@ -230,6 +230,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::local_ntfs_transactional_handoff_refusal_and_rollback)'
+      - name: Probe Windows transactional postcommit verification
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::postcommit::local_ntfs_postcommit_verification_and_external_writers)'
 
   wasm:
     name: Pure Rust on wasm32

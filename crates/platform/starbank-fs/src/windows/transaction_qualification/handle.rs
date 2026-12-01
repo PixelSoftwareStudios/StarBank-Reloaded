@@ -13,9 +13,9 @@ use std::{
 use windows_sys::Win32::{
 	Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE},
 	Storage::FileSystem::{
-		CreateFileTransactedW, CreateTransaction, FILE_SHARE_READ, GetFinalPathNameByHandleW,
-		OPEN_EXISTING, RollbackTransaction, SetEndOfFile, TRANSACTION_DO_NOT_PROMOTE,
-		VOLUME_NAME_GUID,
+		CommitTransaction, CreateFileTransactedW, CreateTransaction, FILE_SHARE_READ,
+		GetFinalPathNameByHandleW, OPEN_EXISTING, RollbackTransaction, SetEndOfFile,
+		TRANSACTION_DO_NOT_PROMOTE, VOLUME_NAME_GUID,
 	},
 };
 
@@ -64,6 +64,13 @@ impl Transaction {
 			)
 		};
 		owned(handle, "open existing transacted NTFS file").map(File::from)
+	}
+
+	pub(super) fn commit(self) -> Result<(), StorageError> {
+		// SAFETY: this live transaction handle is owned. The caller has closed every
+		// transacted file handle before requesting the synchronous commit.
+		let result = unsafe { CommitTransaction(self.0.as_raw_handle()) };
+		checked(result, "commit local NTFS transaction")
 	}
 
 	pub(super) fn rollback(self) -> Result<(), StorageError> {
