@@ -25,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 			"save_bank_as",
 			"compare_bank_conflict",
 			"reopen_bank_conflict",
+			"can_browse_bank_backups",
 			"list_active_backups",
 			"active_backup_status",
 			"restore_active_bank",

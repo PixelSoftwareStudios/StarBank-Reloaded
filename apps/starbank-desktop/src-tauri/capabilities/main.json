@@ -27,6 +27,7 @@
     "allow-save-bank-as",
     "allow-compare-bank-conflict",
     "allow-reopen-bank-conflict",
+    "allow-can-browse-bank-backups",
     "allow-list-active-backups",
     "allow-active-backup-status",
     "allow-restore-active-bank",
