@@ -19,7 +19,9 @@ use windows_sys::Win32::{
 use super::{
 	DIRECTORY_ACCESS, DirectoryScope, Identity, NO_REPARSE_OR_RECALL, WindowsDirectoryIdentity,
 	check_directory,
-	create::{WRITABLE_PARENT_ACCESS, require_case_insensitive, require_ntfs, validate_leaf},
+	create::{
+		WRITABLE_PARENT_ACCESS, require_case_insensitive, require_ntfs, validate_reopenable_leaf,
+	},
 	stage_security::PrivateStageSecurity,
 	sync::flush,
 	terminal_name,
@@ -155,7 +157,7 @@ impl<'a> HostAppData<'a> {
 				"the host data parent must be below the drive root",
 			))?;
 		let leaf = terminal_name(path)?;
-		validate_directory_leaf(leaf)?;
+		validate_reopenable_leaf(leaf)?;
 		Ok(Self { parent, leaf })
 	}
 
@@ -183,7 +185,7 @@ fn existing_child(parent: &DirectoryScope, leaf: &OsStr) -> Result<Option<File>,
 }
 
 fn open_relative_handle(parent: &File, leaf: &OsStr, access: u32) -> Result<File, StorageError> {
-	validate_directory_leaf(leaf)?;
+	validate_reopenable_leaf(leaf)?;
 	let mut options = OpenOptions::new();
 	options
 		.access_mode(access)
@@ -196,22 +198,6 @@ fn open_relative_handle(parent: &File, leaf: &OsStr, access: u32) -> Result<File
 fn require_directory_profile(directory: &File) -> Result<(), StorageError> {
 	check_directory(directory)?;
 	require_case_insensitive(directory)
-}
-
-fn validate_directory_leaf(leaf: &OsStr) -> Result<(), StorageError> {
-	validate_leaf(leaf)?;
-	// The relative opener also rejects normalized stems and COM0/LPT0 as
-	// file-not-found. Exclude them before treating that code as absence.
-	if let Some(stem) = Path::new(leaf).file_prefix().and_then(OsStr::to_str) {
-		let stem = stem.trim_end().to_uppercase();
-		if matches!(stem.as_str(), "COM0" | "LPT0") {
-			return Err(StorageError::UnsafePath(
-				"the directory leaf is a reserved DOS device name",
-			));
-		}
-		validate_leaf(OsStr::new(&stem))?;
-	}
-	Ok(())
 }
 
 fn attach_child(mut parent: DirectoryScope, child: File) -> Result<DirectoryScope, StorageError> {

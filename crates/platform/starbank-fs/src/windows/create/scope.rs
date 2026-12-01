@@ -38,7 +38,7 @@ pub(super) struct Scope {
 impl Scope {
 	pub(super) fn open(path: &Path) -> Result<Self, StorageError> {
 		let name = terminal_name(path)?.to_os_string();
-		super::leaf::validate(&name)?;
+		super::leaf::validate_reopenable(&name)?;
 		let path = absolute_path(path)?;
 		let directory = DirectoryScope::open(&path)?;
 		require_ntfs(&directory.parent)?;

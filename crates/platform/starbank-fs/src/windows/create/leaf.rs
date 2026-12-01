@@ -3,6 +3,7 @@
 use crate::StorageError;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt as _;
+use std::path::Path;
 
 const MAX_LEAF_UNITS: usize = 255;
 const LAST_ASCII_CONTROL: u16 = 0x1f;
@@ -10,6 +11,11 @@ const RESERVED_PUNCTUATION: &[u8] = b"<>\"|?*";
 const DEVICE_NAMES: [&[u8]; 6] = [b"CON", b"PRN", b"AUX", b"NUL", b"CONIN$", b"CONOUT$"];
 const DEVICE_PREFIXES: [&[u8]; 2] = [b"COM", b"LPT"];
 const SUPERSCRIPT_DEVICE_DIGITS: [u16; 3] = ['¹' as u16, '²' as u16, '³' as u16];
+const RELATIVE_OPENER_DEVICE_STEMS: &[&str] = &[
+	"CON", "PRN", "AUX", "NUL", "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7",
+	"COM8", "COM9", "COM¹", "COM²", "COM³", "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6",
+	"LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
+];
 
 pub(in crate::windows) fn validate(name: &OsStr) -> Result<(), StorageError> {
 	super::super::check_component(name)?;
@@ -45,6 +51,25 @@ pub(in crate::windows) fn validate(name: &OsStr) -> Result<(), StorageError> {
 	Ok(())
 }
 
+pub(in crate::windows) fn validate_reopenable(name: &OsStr) -> Result<(), StorageError> {
+	validate(name)?;
+	// cap-primitives 4.0.3 (windows/fs/open_impl.rs) reports FILE_NOT_FOUND for
+	// these normalized stems before attempting its relative open. Reject them
+	// before publication so an accepted name can be reopened for verification.
+	let blocked = Path::new(name)
+		.file_prefix()
+		.and_then(OsStr::to_str)
+		.is_some_and(|stem| {
+			RELATIVE_OPENER_DEVICE_STEMS.contains(&stem.trim_end().to_uppercase().as_str())
+		});
+	if blocked {
+		return Err(StorageError::UnsafePath(
+			"this filename cannot be used for verified Windows writes",
+		));
+	}
+	Ok(())
+}
+
 fn is_reserved_device(base: &[u16]) -> bool {
 	DEVICE_NAMES
 		.iter()
@@ -67,7 +92,8 @@ fn eq_ignore_ascii_case(units: &[u16], ascii: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-	use super::{MAX_LEAF_UNITS, validate};
+	use super::{MAX_LEAF_UNITS, validate, validate_reopenable};
+	use crate::StorageError;
 	use std::{
 		ffi::{OsStr, OsString},
 		os::windows::ffi::{OsStrExt as _, OsStringExt as _},
@@ -105,6 +131,29 @@ mod tests {
 	}
 
 	#[test]
+	fn refuses_names_the_pinned_relative_opener_cannot_reopen() {
+		for name in [
+			"COM0",
+			"Com0.SC2Bank",
+			"lPt0.sc2bank.bak.json",
+			"COM1\u{00a0}.SC2Bank",
+			"lpt²\u{2003}.SC2Bank",
+		] {
+			let leaf = OsStr::new(name);
+			assert!(validate(leaf).is_ok(), "base Win32 checks accept {name:?}");
+			assert!(matches!(
+				validate_reopenable(leaf),
+				Err(StorageError::UnsafePath(_))
+			));
+		}
+		for name in ["COM10.SC2Bank", ".hidden.SC2Bank", "LPT²Bank.SC2Bank"] {
+			assert!(validate_reopenable(OsStr::new(name)).is_ok(), "{name:?}");
+		}
+		let expanding_stem = "ß".repeat(MAX_LEAF_UNITS);
+		assert!(validate_reopenable(OsStr::new(&expanding_stem)).is_ok());
+	}
+
+	#[test]
 	fn accepts_and_preserves_unpaired_surrogates_in_native_names() {
 		// The high surrogate's low byte must not be interpreted as the DOS digit '1'.
 		let name_units = [
@@ -121,6 +170,7 @@ mod tests {
 			"fixture must contain unpaired surrogates"
 		);
 		assert!(validate(&name).is_ok(), "native name must remain usable");
+		assert!(validate_reopenable(&name).is_ok());
 		assert_eq!(name.encode_wide().collect::<Vec<_>>(), name_units);
 	}
 

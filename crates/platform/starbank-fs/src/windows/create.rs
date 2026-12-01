@@ -27,7 +27,7 @@ use lease::Lease;
 use scope::Scope;
 use stage::Stage;
 
-pub(super) use leaf::validate as validate_leaf;
+pub(super) use leaf::validate_reopenable as validate_reopenable_leaf;
 pub(super) use scope::{WRITABLE_PARENT_ACCESS, require_case_insensitive, require_ntfs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,7 +1,7 @@
-//! Synthetic qualification of the candidate without public write activation.
+//! Synthetic qualification of the native create-only transaction.
 use super::super::rename_qualification::{prepare_reduced_fixture, with_reduced_token};
 use super::{CommitPhase, Scope, commit_candidate, try_create};
-use crate::{CommitOutcome, StorageError};
+use crate::{CommitIntent, CommitOutcome, StorageError, commit};
 use sha2::{Digest as _, Sha256};
 use std::fs;
 use std::io;
@@ -20,6 +20,7 @@ fn local_ntfs_create_candidate_transactions() -> Result<(), Box<dyn std::error::
 	let process_root = root.clone();
 	with_reduced_token(move || {
 		verified_publication(&root)?;
+		unreopenable_leaves_refuse_before_staging(&root)?;
 		prepublication_failures_dispose_only_the_stage(&root)?;
 		postpublication_failures_retain_the_destination(&root)?;
 		collisions_preserve_an_independent_occupant(&root)?;
@@ -88,6 +89,35 @@ fn verified_publication(fixture_root: &Path) -> Result<(), Box<dyn std::error::E
 	}
 	Ok(())
 }
+
+fn unreopenable_leaves_refuse_before_staging(
+	fixture_root: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+	const ORDINARY: &str = "COM10.SC2Bank";
+	let (_directory, root) = fixture(fixture_root)?;
+	let ordinary = root.join(ORDINARY);
+	let outcome = commit(&ordinary, PAYLOAD, CommitIntent::CreateNew, MAX_BYTES);
+	let CommitOutcome::CommittedVerified(receipt) = outcome else {
+		panic!("ordinary name must publish a verified copy: {outcome:?}");
+	};
+	for name in ["COM0.SC2Bank", "lPt0.sc2bank", "COM1\u{00a0}.SC2Bank"] {
+		let destination = root.join(name);
+		let outcome = try_create(&destination, PAYLOAD, MAX_BYTES, |phase| {
+			panic!("incompatible leaf {name:?} reached staging phase {phase:?}")
+		});
+		assert!(matches!(outcome, Err(StorageError::UnsafePath(_))));
+		assert!(matches!(
+			commit(&destination, PAYLOAD, CommitIntent::CreateNew, MAX_BYTES),
+			CommitOutcome::RejectedUnchanged(StorageError::UnsafePath(_))
+		));
+		assert_names(&root, &[ORDINARY])?;
+	}
+	let snapshot = crate::read_snapshot(&ordinary, MAX_BYTES)?;
+	assert_eq!(snapshot.bytes(), PAYLOAD);
+	assert_eq!(snapshot.fingerprint(), receipt.fingerprint());
+	Ok(())
+}
+
 fn prepublication_failures_dispose_only_the_stage(
 	fixture_root: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
