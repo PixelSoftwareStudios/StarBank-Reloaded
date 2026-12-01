@@ -138,6 +138,14 @@ Unsigned app-only bundling with Tauri CLI 2.12.6 and the static macOS ARM64 veri
 
 The host was macOS 14.7.2 (23H311) arm64, Xcode 16.2 (16C5032a), SDK 15.2 and Python 3.14.0. The executable has only its linker ad-hoc signature: no Team ID, bound Info.plist or sealed resources. No app, Finder, browser, game, installer or DMG was launched during packaging. This is local unsigned package evidence; distribution signing, notarization, installed native UI and hosted macOS 15 qualification remain separate.
 
+## Local optimized macOS app matching `6e8316e`
+
+The headless refresh includes the owned dialog adapter, registry-only RFD selection, shared signing form and manual worker commands. The exact previous three-file `ba0170d` app matched its recorded hashes before replacement. On the same macOS 14.7.2 arm64/Xcode 16.2/SDK 15.2 host, Rust 1.100.0 built offline and locked with three jobs in 34.55 seconds. The actual compiler artifact was fresh=false, optimization level 3, with debug assertions/test profile off and `custom-protocol`, `default`, `desktop` features; no warnings were emitted. Compilation began at `7347b3a` plus frozen browser changes, whose seven changed/new input hashes were subsequently verified against `6e8316e`. The additional committed changes were documentation only.
+
+Node 24.22.3/Tauri CLI 2.12.6 app-only bundling used the already validated Vite 8.3.8 desktop output without another frontend build. Static ARM64 package verification passed. The source executable before/after bundling and packaged payload match: 16,248,992 bytes, SHA-256 `1aa88f9b0252e5736f2e30b4db7fd98e0bda206963f8f807e33f959af060d861`. The exact three-file/three-directory app totals 16,254,274 bytes; Info.plist and icon retain their previous hashes. Receipt SHA-256 was `c7e97b6168cd25a4dd4970d74ac004c28434a4de0be950eb4e4b6ad008f2d967`. Independent receipt and artifact review passed; the exact eleven scratch files were removed after review. The app remains in `target/release/bundle/macos/StarBank Reloaded.app`.
+
+The executable retains only a linker ad-hoc signature: no Team ID, bound Info.plist or sealed resources. No application, Finder, game, installer or DMG was launched for packaging. This is local unsigned build evidence, separate from the headless browser tests, hosted package checks, distribution signing, notarization and installed native acceptance.
+
 ## Remaining release inputs and acceptance
 
 Green headless runs establish their recorded cases. Required release dependencies still include:
