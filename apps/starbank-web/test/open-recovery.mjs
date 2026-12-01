@@ -10,21 +10,24 @@ const nextXml = firstXml.replace('"001"', '"007"');
 async function installOpenFaults(context) {
   await context.addInitScript(() => {
     const BrowserWorker = globalThis.Worker;
-    const fixture = { commands: [], acknowledged: [] };
+    const fixture = {
+      commands: [],
+      acknowledged: [],
+      workers: 0,
+      consumedFaults: [],
+    };
+    let pendingFault;
     globalThis.fixtureOpenRecovery = fixture;
+    globalThis.addEventListener("starbank-test-open-fault", ({ detail }) => {
+      pendingFault = detail;
+    });
     globalThis.Worker = class extends BrowserWorker {
-      #fault;
       #faultId;
       #openId;
 
       constructor(url, options) {
         super(url, options);
-        globalThis.addEventListener(
-          "starbank-test-open-fault",
-          ({ detail }) => {
-            this.#fault = detail;
-          },
-        );
+        fixture.workers += 1;
         this.addEventListener("message", (event) => {
           if (this.#openId !== undefined && event.data.id === this.#openId) {
             this.#openId = undefined;
@@ -63,9 +66,10 @@ async function installOpenFaults(context) {
           expected_revision,
         });
         if (command.kind === "open") this.#openId = request.id;
-        if (command.kind === "raw_text" && this.#fault) {
-          const fault = this.#fault;
-          this.#fault = undefined;
+        if (command.kind === "raw_text" && pendingFault) {
+          const fault = pendingFault;
+          pendingFault = undefined;
+          fixture.consumedFaults.push(fault);
           if (fault === "stopped") {
             this.dispatchEvent(new Event("error"));
             return;
@@ -75,6 +79,39 @@ async function installOpenFaults(context) {
         super.postMessage(request, transfer);
       }
     };
+  });
+}
+
+async function holdInitialScheduler(context) {
+  await context.addInitScript(() => {
+    const NativeMessageChannel = globalThis.MessageChannel;
+    let held = true;
+    const pending = [];
+    const ordering = { heldPosts: 0, workersAtFirstArm: null, restored: false };
+    globalThis.fixtureOpenStartupOrdering = ordering;
+    globalThis.MessageChannel = class extends NativeMessageChannel {
+      constructor() {
+        super();
+        const post = this.port2.postMessage.bind(this.port2);
+        this.port2.postMessage = (...args) => {
+          if (held) {
+            ordering.heldPosts += 1;
+            pending.push(() => post(...args));
+          } else post(...args);
+        };
+      }
+    };
+    globalThis.addEventListener(
+      "starbank-test-open-fault",
+      () => {
+        ordering.workersAtFirstArm = globalThis.fixtureOpenRecovery.workers;
+        held = false;
+        globalThis.MessageChannel = NativeMessageChannel;
+        ordering.restored = true;
+        for (const release of pending.splice(0)) release();
+      },
+      { once: true },
+    );
   });
 }
 
@@ -116,9 +153,11 @@ export async function verifyAcceptedOpenRecovery(
   url,
   bankPicker,
   viewport,
+  startupOrdering = false,
 ) {
   const context = await browser.newContext({ viewport, acceptDownloads: true });
   try {
+    if (startupOrdering) await holdInitialScheduler(context);
     await installOpenFaults(context);
     const page = await context.newPage();
     const errors = [];
@@ -142,6 +181,14 @@ export async function verifyAcceptedOpenRecovery(
     });
 
     await armFault(page, "unrelated-document");
+    if (startupOrdering) {
+      const ordering = await page.evaluate(
+        () => globalThis.fixtureOpenStartupOrdering,
+      );
+      assert.equal(ordering.workersAtFirstArm, 0);
+      assert(ordering.heldPosts > 0);
+      assert.equal(ordering.restored, true);
+    }
     await pick(firstName, firstXml);
     await finish.waitFor();
     await projectionError.waitFor();
@@ -151,6 +198,7 @@ export async function verifyAcceptedOpenRecovery(
 
     const firstAttempt = await sent(page);
     assert.equal(firstAttempt.acknowledged.length, 1);
+    assert.deepEqual(firstAttempt.consumedFaults, ["unrelated-document"]);
     await armFault(page, "unrelated-document");
     await finish.click();
     await projectionError.waitFor();
@@ -163,6 +211,10 @@ export async function verifyAcceptedOpenRecovery(
     assert.equal(await finish.count(), 0);
     assert.equal(await gold.inputValue(), "001");
     await assertRecoveryReads(page, firstRetry);
+    assert.deepEqual((await sent(page)).consumedFaults, [
+      "unrelated-document",
+      "unrelated-document",
+    ]);
 
     await gold.fill("002");
     await button(page, "Apply edits").click();
@@ -203,6 +255,12 @@ export async function verifyAcceptedOpenRecovery(
     assert(await save.isDisabled());
     const stopped = await sent(page);
     assert.equal(stopped.acknowledged.length, 3);
+    assert.deepEqual(stopped.consumedFaults, [
+      "unrelated-document",
+      "unrelated-document",
+      "unrelated-document",
+      "stopped",
+    ]);
 
     await button(page, "Download recovery copy…").click();
     const dialog = page.getByRole("dialog", { name: "Save a bank copy" });

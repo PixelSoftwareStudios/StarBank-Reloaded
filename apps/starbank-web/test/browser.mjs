@@ -586,6 +586,14 @@ async function verify(name) {
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
     await verifyAcceptedOpenRecovery(browser, server.url, bankPicker, viewport);
+    if (name === "chromium")
+      await verifyAcceptedOpenRecovery(
+        browser,
+        server.url,
+        bankPicker,
+        viewport,
+        true,
+      );
     await verifyOpenReadFailure(browser, server.url, bankPicker, viewport);
     if (name === "chromium")
       await verifyTouchMenus(browser, server.url, bankPicker);
