@@ -26,6 +26,7 @@ use super::{
 };
 use crate::{FileSnapshot, Fingerprint, StorageError};
 
+mod audit_sacl;
 mod handle;
 mod metadata;
 mod metadata_actor;

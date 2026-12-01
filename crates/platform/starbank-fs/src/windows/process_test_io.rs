@@ -20,6 +20,9 @@ use windows_sys::Win32::System::JobObjects::{
 
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
+mod graceful;
+pub(super) use graceful::Frames as GracefulFrames;
+
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
 const REAP_TIMEOUT: Duration = Duration::from_secs(10);
 const JOIN_TIMEOUT: Duration = Duration::from_secs(5);
@@ -43,11 +46,30 @@ pub(super) struct Worker<T: DeserializeOwned + Send + 'static> {
 	job: Option<OwnedHandle>,
 	reader: Option<JoinHandle<()>>,
 	ready: Receiver<io::Result<T>>,
+	completion: Option<Receiver<io::Result<()>>>,
 	reaped: bool,
 }
 
 impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 	pub(super) fn spawn(root: &Path, nonce: &[u8], launch: Launch) -> io::Result<Self> {
+		Self::spawn_mode(root, nonce, launch, None)
+	}
+
+	pub(super) fn spawn_graceful(
+		root: &Path,
+		nonce: &[u8],
+		launch: Launch,
+		frames: GracefulFrames,
+	) -> io::Result<Self> {
+		Self::spawn_mode(root, nonce, launch, Some(frames))
+	}
+
+	fn spawn_mode(
+		root: &Path,
+		nonce: &[u8],
+		launch: Launch,
+		frames: Option<GracefulFrames>,
+	) -> io::Result<Self> {
 		let job = create_job()?;
 		let child = Command::new(std::env::current_exe()?)
 			.creation_flags(CREATE_NO_WINDOW)
@@ -72,6 +94,7 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			job: Some(job),
 			reader: None,
 			ready,
+			completion: None,
 			reaped: false,
 		};
 		// SAFETY: only this newly spawned child's borrowed process handle is assigned to the
@@ -94,10 +117,23 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			.stdout
 			.take()
 			.ok_or_else(|| io::Error::other("missing worker stdout"))?;
-		worker.reader = Some(thread::spawn(move || {
-			let result = read_frame(output, launch);
-			let _ = send.send(result);
-		}));
+		worker.reader = Some(match frames {
+			None => thread::spawn(move || {
+				let result = read_frame(output, launch);
+				let _ = send.send(result);
+			}),
+			Some(frames) => {
+				let (completed, completion) = mpsc::channel();
+				worker.completion = Some(completion);
+				thread::spawn(move || {
+					let result = graceful::read_frames(output, launch, frames, &send);
+					if let Err(error) = &result {
+						let _ = send.send(Err(io::Error::new(error.kind(), error.to_string())));
+					}
+					let _ = completed.send(result);
+				})
+			}
+		});
 		let input = worker
 			.input
 			.as_mut()
@@ -117,6 +153,63 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			.map_err(io::Error::other)?
 	}
 
+	pub(super) fn send_gate(&mut self, byte: u8) -> io::Result<()> {
+		if self.completion.is_none() {
+			return Err(io::Error::other(
+				"resume requires graceful owned-child mode",
+			));
+		}
+		let input = self
+			.input
+			.as_mut()
+			.ok_or_else(|| io::Error::other("owned-child input closed"))?;
+		input
+			.write_all(&[byte])
+			.map_err(|error| operation_error("write owned-child resume gate", error))?;
+		input
+			.flush()
+			.map_err(|error| operation_error("flush owned-child resume gate", error))
+	}
+
+	/// Normal exit requires complete bounded stdout drain, exact frames and joined reader.
+	pub(super) fn finish(&mut self) -> io::Result<ExitStatus> {
+		if self.completion.is_none() {
+			return Err(io::Error::other(
+				"normal finish requires graceful owned-child mode",
+			));
+		}
+		let deadline = Instant::now() + REAP_TIMEOUT;
+		let status = loop {
+			if let Some(status) = self.child.try_wait()? {
+				self.reaped = true;
+				break status;
+			}
+			if Instant::now() >= deadline {
+				return Err(io::Error::new(
+					io::ErrorKind::TimedOut,
+					"owned child did not finish normally",
+				));
+			}
+			thread::sleep(POLL);
+		};
+		drop(self.input.take());
+		drop(self.job.take());
+		let completion = self
+			.completion
+			.take()
+			.expect("graceful mode checked")
+			.recv_timeout(JOIN_TIMEOUT)
+			.map_err(io::Error::other);
+		self.join_reader()?;
+		completion??;
+		if !status.success() {
+			return Err(io::Error::other(format!(
+				"owned child failed normal completion: {status}"
+			)));
+		}
+		Ok(status)
+	}
+
 	pub(super) fn terminate(&mut self) -> io::Result<ExitStatus> {
 		// Request explicit child termination, then always close its kill-on-close job
 		// before any fallible wait. Neither the panic nor error path detaches the child.
@@ -125,7 +218,8 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 		if let Err(error) = killed {
 			// The assigned job is already closed. A failed explicit kill still requires the
 			// bounded reap below: termination by last-job-handle closure can be asynchronous.
-			eprintln!(
+			let _ = writeln!(
+				io::stderr().lock(),
 				"Explicit owned-child kill returned {error}; awaiting closed-job termination"
 			);
 		}
@@ -144,13 +238,21 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			thread::sleep(POLL);
 		};
 		drop(self.input.take());
+		self.join_reader()?;
+		Ok(status)
+	}
+
+	fn join_reader(&mut self) -> io::Result<()> {
 		if let Some(reader) = self.reader.take() {
 			let deadline = Instant::now() + JOIN_TIMEOUT;
 			while !reader.is_finished() {
 				if Instant::now() >= deadline {
 					// The job is already closed. Abort this test binary instead of detaching a
 					// blocked pipe reader after the owned child's writers should have closed.
-					eprintln!("Owned child pipe-reader lifetime invariant failed");
+					let _ = writeln!(
+						io::stderr().lock(),
+						"Owned child pipe-reader lifetime invariant failed"
+					);
 					std::process::abort();
 				}
 				thread::sleep(POLL);
@@ -159,7 +261,7 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 				.join()
 				.map_err(|_| io::Error::other("owned pipe reader panicked"))?;
 		}
-		Ok(status)
+		Ok(())
 	}
 }
 
@@ -167,7 +269,10 @@ impl<T: DeserializeOwned + Send + 'static> Drop for Worker<T> {
 	fn drop(&mut self) {
 		if (!self.reaped || self.reader.is_some()) && self.terminate().is_err() {
 			// Job closure precedes abort: no owned subprocess or reader is detached.
-			eprintln!("Owned child teardown failed after closing its kill-on-close job");
+			let _ = writeln!(
+				io::stderr().lock(),
+				"Owned child teardown failed after closing its kill-on-close job"
+			);
 			std::process::abort();
 		}
 	}
