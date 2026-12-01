@@ -124,6 +124,9 @@ export function BackupPicker({
             ))}
           </fieldset>
         )}
+        {!review && choices.scope === "adjacent_only" && (
+          <p className="mt-2">Only backups in this bank’s folder are shown.</p>
+        )}
         {!review && choices.unavailableLocations > 0 && (
           <p className="mt-2">Some managed backup folders are unavailable.</p>
         )}

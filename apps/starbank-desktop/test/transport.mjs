@@ -4,6 +4,7 @@ import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import {
   compareBankConflict,
   exportActiveBackup,
+  listActiveBackups,
   readActiveBackupStatus,
   readInventory,
   readInventoryBackupStatuses,
@@ -54,6 +55,24 @@ function reply(command, args, value) {
     return value;
   });
 }
+
+test("backup history retains explicit search scope and defaults legacy replies", async () => {
+  const choices = { records: [], rejectedMetadata: 0, unavailableLocations: 0 };
+  for (const scope of ["all_authorized", "adjacent_only"]) {
+    const value = { ...choices, scope };
+    reply("list_active_backups", { target }, value);
+    assert.deepEqual(await listActiveBackups(target), value);
+  }
+  reply("list_active_backups", { target }, choices);
+  assert.deepEqual(await listActiveBackups(target), {
+    ...choices,
+    scope: "all_authorized",
+  });
+  for (const scope of [null, true, false, "all", "adjacent", "", 0, {}, []]) {
+    reply("list_active_backups", { target }, { ...choices, scope });
+    await assert.rejects(listActiveBackups(target), invalidResponse);
+  }
+});
 
 test("valid backup and conflict reviews retain exact XML and opaque identifiers", async () => {
   reply("review_active_backup", { target, backupId: 7 }, backupReview);

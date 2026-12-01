@@ -1,33 +1,60 @@
 use std::num::NonZeroUsize;
 use std::path::Path;
 
+#[cfg(not(windows))]
+use crate::{
+	backup_location::{ManagedBackupFolder, backup_history},
+	save::trusted_fingerprint,
+};
 use serde::Serialize;
 use starbank_core::Revision;
 use starbank_editor::max_attachment_bytes;
+#[cfg(not(windows))]
+use starbank_fs::BackupVerification;
 use starbank_fs::{
-	BackupHealth, BackupPlacement, BackupRecord, BackupVerification, Fingerprint,
-	NativeBackupCatalog, NativeBackupEffect, NativeBackupPolicy, backup_source,
+	BackupHealth, BackupPlacement, BackupRecord, Fingerprint, NativeBackupCatalog,
+	NativeBackupEffect, NativeBackupPolicy, backup_source,
 };
 use tauri::{AppHandle, Manager as _, WebviewWindow};
 
 use crate::recovery::{RecoveryOperation, WriteContext, backup_failure};
-use crate::save::{ActiveTarget, DesktopSession, trusted_fingerprint, write_rejected};
+use crate::save::{ActiveTarget, DesktopSession, write_rejected};
 use crate::settings::AutomaticBackup;
 use crate::{
-	backup_location::{ManagedBackupFolder, backup_folder, backup_history},
+	backup_location::backup_folder,
 	commands::{CommandError, DesktopEngine},
 	export::can_export_bank,
 };
 
 pub(crate) mod export_copy;
 pub(crate) mod restore;
+#[cfg(windows)]
+mod windows_history;
+
+// Windows browsing stays off until its native adjacent-history qualification passes.
+const WINDOWS_ADJACENT_HISTORY_QUALIFIED: bool = false;
+
+#[tauri::command]
+pub(crate) fn can_browse_bank_backups() -> bool {
+	can_export_bank() || (cfg!(windows) && WINDOWS_ADJACENT_HISTORY_QUALIFIED)
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct BackupChoices {
+	scope: BackupHistoryScope,
 	records: Vec<BackupChoice>,
 	rejected_metadata: usize,
 	unavailable_locations: usize,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum BackupHistoryScope {
+	#[cfg(not(windows))]
+	AllAuthorized,
+	#[cfg(windows)]
+	AdjacentOnly,
 }
 
 #[derive(Serialize)]
@@ -43,11 +70,13 @@ struct BackupChoice {
 #[serde(rename_all = "snake_case")]
 enum BackupPlacementLabel {
 	Adjacent,
+	#[cfg(not(windows))]
 	Managed,
 }
 
 enum Location {
 	Adjacent,
+	#[cfg(not(windows))]
 	Managed(ManagedBackupFolder),
 }
 
@@ -79,6 +108,7 @@ impl SelectedBackup {
 				catalog.set_managed_directory(None);
 				BackupPlacement::Adjacent
 			}
+			#[cfg(not(windows))]
 			Location::Managed(folder) => {
 				folder.authorize(catalog);
 				BackupPlacement::Managed(folder.path())
@@ -165,7 +195,7 @@ pub(crate) async fn list_active_backups(
 	window: WebviewWindow,
 	target: ActiveTarget,
 ) -> Result<BackupChoices, CommandError> {
-	if !can_export_bank() {
+	if !can_browse_bank_backups() {
 		return Err(CommandError::Unavailable);
 	}
 	let app = window.app_handle().clone();
@@ -177,6 +207,26 @@ pub(crate) async fn list_active_backups(
 fn list_backups(app: &AppHandle, target: &ActiveTarget) -> Result<BackupChoices, CommandError> {
 	let state = app.state::<DesktopEngine>();
 	let mut session = state.engine.lock().map_err(|_| CommandError::Unavailable)?;
+	#[cfg(windows)]
+	{
+		windows_history::list(
+			&mut session,
+			target,
+			&app.state::<crate::inventory::InventoryService>(),
+		)
+	}
+	#[cfg(not(windows))]
+	{
+		list_available_backups(app, &mut session, target)
+	}
+}
+
+#[cfg(not(windows))]
+fn list_available_backups(
+	app: &AppHandle,
+	session: &mut DesktopSession,
+	target: &ActiveTarget,
+) -> Result<BackupChoices, CommandError> {
 	let (selected, revision) = session.selected_for(target)?;
 	trusted_fingerprint(selected)?;
 	let source = backup_source(&selected.path).map_err(write_rejected)?;
@@ -203,8 +253,7 @@ fn list_backups(app: &AppHandle, target: &ActiveTarget) -> Result<BackupChoices,
 			Err(_) => history.unavailable += 1,
 		}
 	}
-	let mut records = Vec::new();
-	let mut selections = Vec::new();
+	let mut entries = Vec::new();
 	for (record, health) in catalog.history(&source) {
 		let id = record.id();
 		let folder = history
@@ -212,33 +261,71 @@ fn list_backups(app: &AppHandle, target: &ActiveTarget) -> Result<BackupChoices,
 			.iter()
 			.find(|folder| id.path().parent() == Some(folder.path()))
 			.filter(|folder| selected.path.parent() != Some(folder.path()));
-		let (label, location) = match folder {
-			Some(folder) => (
-				BackupPlacementLabel::Managed,
-				Location::Managed(folder.clone()),
-			),
-			None => (BackupPlacementLabel::Adjacent, Location::Adjacent),
+		let location = match folder {
+			Some(folder) => Location::Managed(folder.clone()),
+			None => Location::Adjacent,
+		};
+		entries.push((
+			SelectedBackup {
+				record: record.clone(),
+				location,
+			},
+			health,
+		));
+	}
+	adopt_history(
+		session,
+		target,
+		revision,
+		LoadedBackups {
+			scope: BackupHistoryScope::AllAuthorized,
+			entries,
+			rejected_metadata,
+			unavailable_locations: history.unavailable,
+		},
+	)
+}
+
+struct LoadedBackups {
+	scope: BackupHistoryScope,
+	entries: Vec<(SelectedBackup, BackupHealth)>,
+	rejected_metadata: usize,
+	unavailable_locations: usize,
+}
+
+fn adopt_history(
+	session: &mut DesktopSession,
+	target: &ActiveTarget,
+	revision: Revision,
+	loaded: LoadedBackups,
+) -> Result<BackupChoices, CommandError> {
+	let mut records = Vec::with_capacity(loaded.entries.len());
+	let mut selections = Vec::with_capacity(loaded.entries.len());
+	for (backup, health) in loaded.entries {
+		let placement = match &backup.location {
+			Location::Adjacent => BackupPlacementLabel::Adjacent,
+			#[cfg(not(windows))]
+			Location::Managed(_) => BackupPlacementLabel::Managed,
 		};
 		records.push(BackupChoice {
 			id: selections.len(),
-			name: id
+			name: backup
+				.record
+				.id()
 				.path()
 				.file_name()
 				.ok_or(CommandError::InvalidPacket)?
 				.to_string_lossy()
 				.into_owned(),
-			timestamp: record.timestamp().to_string(),
-			placement: label,
+			timestamp: backup.record.timestamp().to_string(),
+			placement,
 			health: match health {
 				BackupHealth::Verified => Health::Verified,
 				BackupHealth::Missing => Health::Missing,
 				BackupHealth::Unverified => Health::Unverified,
 			},
 		});
-		selections.push(SelectedBackup {
-			record: record.clone(),
-			location,
-		});
+		selections.push(backup);
 	}
 	session.backup_selection = Some(BackupSelection {
 		request_id: target.request_id.clone(),
@@ -248,9 +335,10 @@ fn list_backups(app: &AppHandle, target: &ActiveTarget) -> Result<BackupChoices,
 		reviewed_restore: None,
 	});
 	Ok(BackupChoices {
+		scope: loaded.scope,
 		records,
-		rejected_metadata,
-		unavailable_locations: history.unavailable,
+		rejected_metadata: loaded.rejected_metadata,
+		unavailable_locations: loaded.unavailable_locations,
 	})
 }
 

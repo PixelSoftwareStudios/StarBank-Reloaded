@@ -10,6 +10,8 @@ use crate::settings::SettingsStore;
 mod authority;
 mod backup_status;
 mod batch;
+#[cfg(windows)]
+mod held_source;
 mod progress;
 mod projection;
 mod root_record;

@@ -11,6 +11,10 @@ import {
 } from "./batch-backup-capability.mjs";
 import { verifyBatchBackupReview } from "./batch-backup-review.mjs";
 import {
+  adjacentHistoryCapabilityCases,
+  verifyAdjacentHistory,
+} from "./desktop-adjacent-history.mjs";
+import {
   clipboardBank,
   configureDesktopClipboard,
   verifyDesktopClipboard,
@@ -209,6 +213,7 @@ function createBridge(
   sourceBank = initialBank,
   profileImport,
   batchCapability,
+  historyCapability,
 ) {
   const calls = [];
   const unexpected = [];
@@ -217,6 +222,8 @@ function createBridge(
   let openName = initialName;
   let saved = false;
   let malformedBackupList = false;
+  let nextBackupCopyReply;
+  let emptyBackupHistory = false;
   let supersedeNextEdit = false;
   let nextNativeClipboardReply;
   let failNextEditProjection = false;
@@ -426,6 +433,8 @@ function createBridge(
         return { value: [] };
       case "can_export_bank":
         return { value: copyCapability === undefined };
+      case "can_browse_bank_backups":
+        return historyCapability ?? { value: copyCapability === undefined };
       case "batch_backup_capability":
         return (
           batchCapability ?? {
@@ -492,10 +501,27 @@ function createBridge(
         if (malformedBackupList) {
           return { value: { ...backups, unavailableLocations: -1 } };
         }
-        return { value: backups };
-      case "export_active_backup":
+        return {
+          value:
+            historyCapability === undefined
+              ? backups
+              : {
+                  ...backups,
+                  scope: "adjacent_only",
+                  records: (emptyBackupHistory ? [] : backups.records).map(
+                    (record) => ({
+                      ...record,
+                      placement: "adjacent",
+                    }),
+                  ),
+                },
+        };
+      case "export_active_backup": {
         dirtySnapshot(args.target);
-        return { value: "Backup Copy.SC2Bank" };
+        const reply = nextBackupCopyReply;
+        nextBackupCopyReply = undefined;
+        return reply ?? { value: "Backup Copy.SC2Bank" };
+      }
       case "export_bank_copy": {
         const { control, bytes } = dispatch(engine, args.control);
         assert.equal(JSON.parse(control).result.kind, "prepared");
@@ -693,6 +719,13 @@ function createBridge(
       nextNativeClipboardReply = reply;
     },
     wireRequests,
+    emptyBackupHistory() {
+      emptyBackupHistory = true;
+    },
+    replyToNextBackupCopy(reply) {
+      assert.equal(nextBackupCopyReply, undefined);
+      nextBackupCopyReply = reply;
+    },
     corruptBackupList() {
       malformedBackupList = true;
     },
@@ -770,6 +803,8 @@ async function bindRenderer(page, bridge) {
           window.fixtureNavigationReplies += 1;
         if (command === "can_create_bank_copy")
           window.fixtureCopyCapabilityReplied = true;
+        if (command === "can_browse_bank_backups")
+          window.fixtureBrowseCapabilityReplied = true;
         if (command === "batch_backup_capability")
           window.fixtureBatchCapabilityReplied = true;
         if (command === "save_bank_as")
@@ -1074,6 +1109,14 @@ async function verifyBackupCopy(page, bridge, canOverwrite) {
     name: canOverwrite ? "Restore Bank Backup" : "Bank Backups",
     exact: true,
   });
+  assert.equal(
+    await dialog
+      .getByText("Only backups in this bank’s folder are shown.", {
+        exact: true,
+      })
+      .count(),
+    0,
+  );
   assert(
     await dialog
       .getByRole("radio", { name: /Unavailable\.SC2Bank/ })
@@ -1874,6 +1917,7 @@ async function verifyRenderer(
   openRecovery = false,
   copyCapability,
   batchCapabilityCase,
+  historyCapabilityCase,
 ) {
   const batchCapabilityReply = batchCapabilityCase
     ? createBatchCapabilityReply(batchCapabilityCase)
@@ -1934,6 +1978,7 @@ async function verifyRenderer(
             : initialBank),
       profileImport,
       batchCapabilityReply?.reply,
+      historyCapabilityCase,
     );
     if (openRecovery === "visibility_filters")
       bridge.presentInventoryFilterExamples();
@@ -1941,6 +1986,23 @@ async function verifyRenderer(
       await configureDesktopClipboard(page, clipboardMode ?? "denied");
     await bindRenderer(page, bridge);
     await page.goto(origin);
+    if (historyCapabilityCase) {
+      await openBank(page);
+      await editGold(page, "002");
+      await verifyAdjacentHistory(
+        page,
+        bridge,
+        historyCapabilityCase,
+        verifiedBackupId,
+      );
+      assert.deepEqual(bridge.unexpected, []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(rejected, []);
+      console.log(
+        `Chromium ${browser.version()} synthetic Tauri IPC verified independent adjacent-history capability ${JSON.stringify(historyCapabilityCase)}; native Windows UI remains unqualified.`,
+      );
+      return;
+    }
     if (removedRevert) {
       await verifyRemovedOccurrenceRevert(
         page,
@@ -2133,6 +2195,16 @@ try {
   await verifyRenderer(browser, false, "clipboard_absent");
   await verifyRenderer(browser, false, "clipboard_denied");
   await verifyRenderer(browser, false, "clipboard_native");
+  for (const capability of adjacentHistoryCapabilityCases) {
+    await verifyRenderer(
+      browser,
+      false,
+      undefined,
+      { value: true },
+      undefined,
+      capability,
+    );
+  }
   for (const capability of batchBackupCapabilityCases) {
     await verifyRenderer(
       browser,

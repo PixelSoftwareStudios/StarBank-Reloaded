@@ -53,6 +53,7 @@ import type {
   FileDialogReply,
 } from "./transport";
 import {
+  canBrowseBankBackups,
   canCreateBankCopy,
   canExportBank,
   canRevealBank,
@@ -142,6 +143,7 @@ function DesktopApp() {
   const [backupGeneration, setBackupGeneration] = useState(0);
   const [busy, setBusy] = useState(false);
   const [legacyExportAvailable, setLegacyExportAvailable] = useState(false);
+  const [backupHistoryAvailable, setBackupHistoryAvailable] = useState(false);
   const [batchBackupCapability, setBatchBackupCapability] =
     useState<BatchBackupCapability>("unavailable");
   const [createCopyAvailable, setCreateCopyAvailable] = useState(false);
@@ -194,6 +196,7 @@ function DesktopApp() {
 
   useEffect(() => {
     void canExportBank().then(setLegacyExportAvailable, () => {});
+    void canBrowseBankBackups().then(setBackupHistoryAvailable, () => {});
     void canCreateBankCopy().then(setCreateCopyAvailable, () => {});
     void canRevealBank().then(setRevealAvailable, () => {});
     void readBatchBackupCapability().then(setBatchBackupCapability, () => {});
@@ -993,7 +996,7 @@ function DesktopApp() {
     onSaveWithBackup: overwriteAvailable
       ? (target) => save(target, "backup")
       : undefined,
-    onBackupHistory: legacyExportAvailable ? browseBackups : undefined,
+    onBackupHistory: backupHistoryAvailable ? browseBackups : undefined,
     canRestoreBackup: overwriteAvailable,
     onReveal: revealAvailable
       ? (target) =>

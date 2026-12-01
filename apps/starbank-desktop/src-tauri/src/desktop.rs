@@ -110,6 +110,7 @@ pub(crate) fn run() -> tauri::Result<()> {
 			crate::save::save_bank_as,
 			crate::conflict::compare_bank_conflict,
 			crate::conflict::reopen_bank_conflict,
+			crate::backup::can_browse_bank_backups,
 			crate::backup::list_active_backups,
 			crate::backup_status::active_backup_status,
 			crate::backup::restore::review_active_backup,

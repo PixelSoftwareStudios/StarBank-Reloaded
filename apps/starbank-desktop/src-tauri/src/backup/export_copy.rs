@@ -1,16 +1,19 @@
 use std::path::Path;
 
+#[cfg(not(windows))]
 use sc2bank::{Limits, parse};
 use tauri::{AppHandle, Manager as _, State, WebviewWindow};
 
-use super::{SelectedBackup, fresh_catalog, take_backup};
-use crate::recovery::RecoveryOperation;
+#[cfg(not(windows))]
+use super::fresh_catalog;
+use super::{SelectedBackup, can_browse_bank_backups, take_backup};
 use crate::{
 	commands::{CommandError, DesktopEngine},
-	export::{can_export_bank, commit_new_copy},
 	save::{ActiveTarget, trusted_fingerprint},
 	selection::{BANK_EXTENSION, BANK_FILTER, bank_name},
 };
+#[cfg(not(windows))]
+use crate::{export::commit_new_copy, recovery::RecoveryOperation};
 
 #[tauri::command]
 pub(crate) async fn export_active_backup(
@@ -19,7 +22,7 @@ pub(crate) async fn export_active_backup(
 	target: ActiveTarget,
 	backup_id: usize,
 ) -> Result<Option<String>, CommandError> {
-	if !can_export_bank() {
+	if !can_browse_bank_backups() {
 		return Err(CommandError::Unavailable);
 	}
 	let _dialog = state.dialog()?;
@@ -32,6 +35,23 @@ pub(crate) async fn export_active_backup(
 			suggested,
 			take_backup(&mut session, &target, revision, backup_id)?,
 		)
+	};
+	#[cfg(windows)]
+	let (target, suggested, backup) = {
+		let app = window.app_handle().clone();
+		tauri::async_runtime::spawn_blocking(move || -> Result<_, CommandError> {
+			let state = app.state::<DesktopEngine>();
+			let session = state.engine.lock().map_err(|_| CommandError::Unavailable)?;
+			super::windows_history::validate_export(
+				&session,
+				&target,
+				&backup,
+				&app.state::<crate::inventory::InventoryService>(),
+			)?;
+			Ok((target, suggested, backup))
+		})
+		.await
+		.map_err(|_| CommandError::Unavailable)??
 	};
 	let Some(destination) = crate::native_picker::save_file(
 		crate::native_picker::FileDialog::new()
@@ -66,9 +86,23 @@ fn publish(
 	if selected.path != backup.record.source().path() {
 		return Err(CommandError::InvalidControl);
 	}
-	save_copy(backup, destination)
+	#[cfg(windows)]
+	{
+		super::windows_history::publish(
+			&session,
+			target,
+			backup,
+			destination,
+			&app.state::<crate::inventory::InventoryService>(),
+		)
+	}
+	#[cfg(not(windows))]
+	{
+		save_copy(backup, destination)
+	}
 }
 
+#[cfg(not(windows))]
 fn save_copy(backup: &SelectedBackup, destination: &Path) -> Result<String, CommandError> {
 	let name = bank_name(destination).map_err(CommandError::File)?;
 	let mut catalog = fresh_catalog()?;

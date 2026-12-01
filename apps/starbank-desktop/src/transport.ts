@@ -26,6 +26,10 @@ export const fileDialogReply = v.object({
 const optionalFileReply = v.nullable(fileDialogReply);
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 const backupChoices = v.object({
+  scope: v.optional(
+    v.picklist(["all_authorized", "adjacent_only"]),
+    "all_authorized",
+  ),
   records: v.array(
     v.object({
       id: count,
@@ -123,6 +127,10 @@ export function exportExternalSignedBank(
     id,
     context,
   });
+}
+
+export function canBrowseBankBackups(): Promise<boolean> {
+  return invokeChecked(v.boolean(), "can_browse_bank_backups", {});
 }
 
 export function canExportBank(): Promise<boolean> {
