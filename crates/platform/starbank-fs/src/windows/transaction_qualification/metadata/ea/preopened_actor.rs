@@ -10,10 +10,7 @@ use std::{
 	io::{self, Seek as _, Write as _},
 };
 
-use windows_sys::Win32::{
-	Foundation::{ERROR_SHARING_VIOLATION, ERROR_TRANSACTIONAL_CONFLICT},
-	Storage::FileSystem::FILE_ATTRIBUTE_ARCHIVE,
-};
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_ARCHIVE;
 
 use crate::{FileSnapshot, StorageError};
 
@@ -26,6 +23,8 @@ use super::{EaSnapshot, SetReport, marked_snapshot, read};
 
 #[path = "preopened_actor/actor.rs"]
 mod actor;
+#[path = "preopened_actor/postlock.rs"]
+mod postlock;
 
 #[test]
 #[ignore = "native NTFS diagnostic; an active EA write deliberately fails strict qualification"]
@@ -34,11 +33,8 @@ fn local_ntfs_transactional_preopened_ea_actor_refuses_change() -> Result<(), Bo
 	let root = prepare_reduced_fixture(&temporary)?;
 	with_reduced_token(move || {
 		let control = Fixture::seed(&root, "preopened-ea-control")?;
-		actor::with_actor(&control.target, &control.metadata.ea, |actor| {
-			require_ordinary_marker(&control, actor, BEFORE)?;
-			eprintln!("TxF preopened EA actor: fresh bridge-only marker control passed");
-			Ok(())
-		})?;
+		fresh_control(&control)?;
+		eprintln!("TxF preopened EA actor: fresh bridge-only marker control passed");
 
 		let active = Fixture::seed(&root, "preopened-ea-transaction")?;
 		actor::with_actor(&active.target, &active.metadata.ea, |actor| {
@@ -48,6 +44,12 @@ fn local_ntfs_transactional_preopened_ea_actor_refuses_change() -> Result<(), Bo
 	})?;
 	temporary.close()?;
 	Ok(())
+}
+
+fn fresh_control(control: &Fixture) -> io::Result<()> {
+	actor::with_actor(&control.target, &control.metadata.ea, |actor| {
+		require_ordinary_marker(control, actor, BEFORE)
+	})
 }
 
 fn qualify(fixture: &Fixture, actor: &actor::Client) -> io::Result<()> {
@@ -92,14 +94,7 @@ fn qualify(fixture: &Fixture, actor: &actor::Client) -> io::Result<()> {
 		return Err(abort_before_join(transaction, error));
 	}
 
-	// Consumption closes the owned transaction handle on error as well as success.
-	transaction.commit().map_err(io::Error::other)?;
-	let (current, metadata) = strict_view(target)?;
-	assert_eq!(current.bytes(), AFTER);
-	assert_same_object(&fixture.opening, &current);
-	fixture
-		.metadata
-		.require_preserved(&metadata, fixture.metadata.basic_marker())?;
+	commit_preserving(fixture, transaction)?;
 	require_ordinary_marker(fixture, actor, AFTER)?;
 	eprintln!(
 		"TxF preopened EA actor: boundary=active_set_exclusion {report} qualified=true replacement_completed=true"
@@ -108,16 +103,7 @@ fn qualify(fixture: &Fixture, actor: &actor::Client) -> io::Result<()> {
 }
 
 fn check_active_view(fixture: &Fixture, report: SetReport) -> io::Result<()> {
-	let target = &fixture.target;
-	let active = read(&target.bridge)?;
-	if active != fixture.metadata.ea {
-		eprintln!("TxF preopened EA actor: boundary=unsupported_ea_mutation qualified=false");
-		eprintln!(
-			"TxF preopened EA actor: changed EA set has exact_marker={}",
-			active == marked_snapshot(&fixture.metadata.ea)?
-		);
-		return Err(io::Error::other("active ordinary EAs changed"));
-	}
+	require_active_eas(fixture)?;
 	if report.returned_success() {
 		return Err(io::Error::other(
 			"active EA set returned success without a visible marker",
@@ -128,14 +114,43 @@ fn check_active_view(fixture: &Fixture, report: SetReport) -> io::Result<()> {
 			"unexpected active EA set outcome: {report}"
 		)));
 	}
+	require_active_source_view(fixture)
+}
+
+fn require_active_eas(fixture: &Fixture) -> io::Result<()> {
+	let active = read(&fixture.target.bridge)?;
+	if active != fixture.metadata.ea {
+		eprintln!("TxF EA actor: boundary=unsupported_ea_mutation qualified=false");
+		eprintln!(
+			"TxF EA actor: changed EA set has exact_marker={}",
+			active == marked_snapshot(&fixture.metadata.ea)?
+		);
+		return Err(io::Error::other("active ordinary EAs changed"));
+	}
+	Ok(())
+}
+
+fn require_active_source_view(fixture: &Fixture) -> io::Result<()> {
+	let target = &fixture.target;
 	let streams = fixture
 		.metadata
 		.require_active_view(&target.bridge, fixture.metadata.basic_marker())?;
-	eprintln!("TxF preopened EA actor: active named-stream observation={streams:?}");
+	eprintln!("TxF EA actor: active named-stream observation={streams:?}");
 	let current = target.snapshot(&target.bridge).map_err(io::Error::other)?;
 	assert_eq!(current.bytes(), BEFORE);
 	assert_same_object(&fixture.opening, &current);
 	Ok(())
+}
+
+fn commit_preserving(fixture: &Fixture, transaction: handle::Transaction) -> io::Result<()> {
+	// Consumption closes the owned transaction handle on error as well as success.
+	transaction.commit().map_err(io::Error::other)?;
+	let (current, metadata) = strict_view(&fixture.target)?;
+	assert_eq!(current.bytes(), AFTER);
+	assert_same_object(&fixture.opening, &current);
+	fixture
+		.metadata
+		.require_preserved(&metadata, fixture.metadata.basic_marker())
 }
 
 fn require_ordinary_marker(
@@ -207,10 +222,7 @@ fn writer_open_conflict(error: &StorageError) -> Option<i32> {
 	let StorageError::Io { source, .. } = error else {
 		return None;
 	};
-	source.raw_os_error().filter(|&code| {
-		code == ERROR_SHARING_VIOLATION.cast_signed()
-			|| code == ERROR_TRANSACTIONAL_CONFLICT.cast_signed()
-	})
+	actor::open_conflict(source)
 }
 
 fn abort_before_join(transaction: handle::Transaction, original: io::Error) -> io::Error {
