@@ -5,8 +5,11 @@ replacement remains unavailable. It does not enable or exercise a production
 replacement adapter. The existing visible-metadata probe did not seed a
 privileged attribute; this fixture addresses only that missing negative control.
 
-Native execution is **pending**. Shell syntax/refusal checks are separate from
-Linux compilation and execution. No trusted marker has yet been seeded here.
+At `f86ef93`, native compilation and execution passed on hosted x64 and ARM64
+ext4. Both actors omitted the known-present trusted attribute and received
+`ENODATA` (61); independent observers verified live-path loss and displaced
+preservation with `qualified_overwrite=false`. Exact cleanup passed. See the
+[native evidence](../NATIVE_REPLACEMENT_QUALIFICATION.md#hosted-hidden-metadata-negative-control).
 
 ## Run contract
 
@@ -37,7 +40,9 @@ available effective `CAP_SYS_ADMIN`, `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_SETUI
 `CAP_SETGID` and `CAP_SETPCAP`. It never grants/enables capabilities. Setup uses
 those existing rights only on two exclusive synthetic files. No mount, image,
 audit/LSM policy, dependency, product process or user bank is involved. The
-wrapper hashes the compiled helper before running it.
+wrapper logs the kernel/compiler versions and hashes the compiled helper before
+running it. Version logging was added after the first native run; no unlogged
+kernel or compiler version is inferred for that result.
 
 ## Assertions
 

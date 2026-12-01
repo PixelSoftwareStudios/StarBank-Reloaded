@@ -30,6 +30,8 @@ trap report_exit EXIT
 mkdir -m 700 -- "$fixture"
 fixture_device=$(stat -c '%d' -- "$fixture")
 fixture_inode=$(stat -c '%i' -- "$fixture")
+uname -srvm
+cc --version
 cc -std=c11 -Wall -Wextra -Werror -Wformat=2 -O2 \
   "$source_dir/probe.c" "$source_dir/profile.c" "$source_dir/fixture.c" -o "$work/probe"
 chmod 500 -- "$work/probe"
