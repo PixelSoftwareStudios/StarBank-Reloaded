@@ -8,6 +8,8 @@
 //! https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-setfileinformationbyhandle
 //! https://learn.microsoft.com/windows/win32/fileio/txf-basic-concepts
 
+mod preopened;
+
 use std::{
 	error::Error,
 	ffi::OsStr,

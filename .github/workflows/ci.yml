@@ -364,6 +364,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::security_actor::local_ntfs_transactional_preopened_dacl_actor_preserves_or_refuses_change)'
+      - name: Probe preopened Windows attribute actor with strict qualification
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::metadata_actor::preopened::local_ntfs_transactional_preopened_attribute_actor_refuses_or_reports_mutation)'
 
   wasm:
     name: Pure Rust on wasm32
