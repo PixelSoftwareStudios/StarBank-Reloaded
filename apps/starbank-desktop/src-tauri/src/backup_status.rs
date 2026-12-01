@@ -1,15 +1,25 @@
-use std::path::{Path, PathBuf};
+#[cfg(any(not(windows), test))]
+use std::path::Path;
+use std::path::PathBuf;
 
 use serde::Serialize;
-use starbank_fs::{BackupPlacement, BackupVerification, Fingerprint, backup_source};
+#[cfg(any(not(windows), test))]
+use starbank_fs::{BackupPlacement, BackupVerification, backup_source};
+use starbank_fs::{BankSource, Fingerprint, NativeBackupCatalog};
 use tauri::{AppHandle, Manager as _, WebviewWindow};
 
 use crate::{
-	backup::fresh_catalog,
-	backup_location::{ManagedBackupHistory, backup_history},
 	commands::{CommandError, DesktopEngine},
 	save::{ActiveTarget, trusted_fingerprint},
 };
+
+#[cfg(not(windows))]
+use crate::backup_location::backup_history;
+#[cfg(any(not(windows), test))]
+use crate::{backup::fresh_catalog, backup_location::ManagedBackupHistory};
+
+#[cfg(windows)]
+mod windows;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -50,13 +60,24 @@ fn status_for_selection(
 	app: &AppHandle,
 	target: &ActiveTarget,
 ) -> Result<ActiveBackupStatus, CommandError> {
-	let engine = app.state::<DesktopEngine>();
-	let pinned = selected(&engine, target)?;
-	let status = recorded_status(&pinned.path, &backup_history(app))?;
-	if selected(&engine, target)? != pinned {
-		return Err(CommandError::Unavailable);
+	#[cfg(windows)]
+	{
+		windows::for_selection(
+			&app.state::<DesktopEngine>(),
+			&app.state::<crate::inventory::InventoryService>(),
+			target,
+		)
 	}
-	Ok(status)
+	#[cfg(not(windows))]
+	{
+		let engine = app.state::<DesktopEngine>();
+		let pinned = selected(&engine, target)?;
+		let status = recorded_status(&pinned.path, &backup_history(app))?;
+		if selected(&engine, target)? != pinned {
+			return Err(CommandError::Unavailable);
+		}
+		Ok(status)
+	}
 }
 
 fn selected(
@@ -74,6 +95,7 @@ fn selected(
 	})
 }
 
+#[cfg(any(not(windows), test))]
 fn recorded_status(
 	path: &Path,
 	managed: &ManagedBackupHistory,
@@ -110,7 +132,16 @@ fn recorded_status(
 		}
 	}
 	incomplete |= rejected_metadata != 0;
-	let history = catalog.history(&source);
+	Ok(summarize(&catalog, &source, rejected_metadata, incomplete))
+}
+
+fn summarize(
+	catalog: &NativeBackupCatalog,
+	source: &BankSource,
+	rejected_metadata: usize,
+	incomplete: bool,
+) -> ActiveBackupStatus {
+	let history = catalog.history(source);
 	let record_count = history.len();
 	let latest_timestamp_utc = history
 		.first()
@@ -120,13 +151,13 @@ fn recorded_status(
 		(0, false) => Status::NeverBackedUp,
 		_ => Status::Recorded,
 	};
-	Ok(ActiveBackupStatus {
+	ActiveBackupStatus {
 		state,
 		record_count,
 		rejected_metadata,
 		latest_timestamp_utc,
 		incomplete,
-	})
+	}
 }
 
 #[cfg(test)]

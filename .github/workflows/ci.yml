@@ -573,7 +573,9 @@ jobs:
           $historyCases = @(
             'inventory::held_source::tests::local_ntfs_held_inventory_root_refuses_replacement',
             'backup::windows_history::tests::local_ntfs_history_copy_preserves_dirty_editor_live_bank_and_named_stream',
-            'backup::windows_history::tests::local_ntfs_history_export_refuses_stale_target_record_and_source_after_picker'
+            'backup::windows_history::tests::local_ntfs_history_export_refuses_stale_target_record_and_source_after_picker',
+            'backup_status::windows::tests::local_ntfs_active_status_is_partial_recorded_metadata_without_payload_integrity_claims',
+            'backup_status::windows::tests::local_ntfs_active_status_refuses_stale_target_and_changed_source'
           )
           foreach ($historyCase in $historyCases) {
             $historyTestArgs = @('test', '--locked', '-p', 'starbank-desktop', '--bin', 'starbank-desktop', '--no-default-features', '--features', 'desktop', $historyCase, '--', '--ignored', '--exact', '--test-threads=1', '--color', 'never')
