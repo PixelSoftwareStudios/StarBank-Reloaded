@@ -58,7 +58,11 @@ function reply(command, args, value) {
 
 test("backup history retains explicit search scope and defaults legacy replies", async () => {
   const choices = { records: [], rejectedMetadata: 0, unavailableLocations: 0 };
-  for (const scope of ["all_authorized", "adjacent_only"]) {
+  for (const scope of [
+    "all_authorized",
+    "adjacent_only",
+    "adjacent_and_default_managed",
+  ]) {
     const value = { ...choices, scope };
     reply("list_active_backups", { target }, value);
     assert.deepEqual(await listActiveBackups(target), value);

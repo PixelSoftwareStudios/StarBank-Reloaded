@@ -511,11 +511,15 @@ function createBridge(
               ? backups
               : {
                   ...backups,
-                  scope: "adjacent_only",
+                  scope: historyCapability.scope ?? "adjacent_only",
                   records: (emptyBackupHistory ? [] : backups.records).map(
                     (record) => ({
                       ...record,
-                      placement: "adjacent",
+                      placement:
+                        historyCapability.scope ===
+                        "adjacent_and_default_managed"
+                          ? "managed"
+                          : "adjacent",
                     }),
                   ),
                 },

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 // Synthetic Tauri IPC only; these cases do not qualify native Windows storage or UI.
 export const adjacentHistoryCapabilityCases = [
   { value: true },
+  { value: true, scope: "adjacent_and_default_managed" },
   { value: false },
   { value: "true" },
   { error: "Synthetic adjacent-history capability refusal." },
@@ -67,9 +68,12 @@ export async function verifyAdjacentHistory(
     });
     await dialog.waitFor();
     await dialog
-      .getByText("Only backups in this bank’s folder are shown.", {
-        exact: true,
-      })
+      .getByText(
+        capability.scope === "adjacent_and_default_managed"
+          ? "Backups in this bank’s folder and StarBank’s default Backups folder are shown."
+          : "Only backups in this bank’s folder are shown.",
+        { exact: true },
+      )
       .waitFor();
     assert.equal(
       await dialog
@@ -104,7 +108,16 @@ export async function verifyAdjacentHistory(
         .getByRole("radio", { name: /Verified\.SC2Bank/ })
         .isChecked(),
     );
-    assert.equal(await dialog.getByText(/Bank folder · Verified/).count(), 1);
+    assert.equal(
+      await dialog
+        .getByText(
+          capability.scope === "adjacent_and_default_managed"
+            ? /Managed · Verified/
+            : /Bank folder · Verified/,
+        )
+        .count(),
+      1,
+    );
     assert.equal(
       await dialog.getByRole("button", { name: /Restore/ }).count(),
       0,

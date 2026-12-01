@@ -317,6 +317,9 @@ export function BatchBackupTools({
   const generation = useRef(0);
   const [state, setState] = useState<DialogState>({ kind: "closed" });
   const [chosenPlacement, setPlacement] = useState<BackupPlacement>("managed");
+  const managedAvailable =
+    capability === "managed_and_adjacent" ||
+    capability === "adjacent_and_default_managed";
   const placement =
     capability === "adjacent_only" ? "adjacent" : chosenPlacement;
   const ready = availability.kind === "ready" && capability !== "unavailable";
@@ -356,7 +359,9 @@ export function BatchBackupTools({
 
   function choose(scope: BackupScope, name: string) {
     if (!ready || active.current) return;
-    setPlacement(capability === "adjacent_only" ? "adjacent" : "managed");
+    setPlacement(
+      capability === "managed_and_adjacent" ? "managed" : "adjacent",
+    );
     setState({ kind: "placement", scope, name });
   }
 
@@ -540,13 +545,12 @@ export function BatchBackupTools({
                   const value = event.currentTarget.value;
                   if (
                     value === "adjacent" ||
-                    (value === "managed" &&
-                      capability === "managed_and_adjacent")
+                    (value === "managed" && managedAvailable)
                   )
                     setPlacement(value);
                 }}
               >
-                {capability === "managed_and_adjacent" && (
+                {managedAvailable && (
                   <option value="managed">Managed backups</option>
                 )}
                 <option value="adjacent">Next to the bank files</option>

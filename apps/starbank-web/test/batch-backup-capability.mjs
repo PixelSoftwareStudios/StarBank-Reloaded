@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 export const batchBackupCapabilityCases = [
   { value: "adjacent_only", delayed: true },
+  { value: "adjacent_and_default_managed" },
   { value: "managed_and_adjacent" },
   { value: "unavailable" },
   { value: "adjacent" },
@@ -49,6 +50,7 @@ export async function verifyBatchBackupCapability(
   );
   const ready =
     testCase.value === "adjacent_only" ||
+    testCase.value === "adjacent_and_default_managed" ||
     testCase.value === "managed_and_adjacent";
   await tools.click();
   await all.waitFor();
@@ -97,9 +99,10 @@ export async function verifyBatchBackupCapability(
     });
     await placement.waitFor();
     const adjacentOnly = testCase.value === "adjacent_only";
+    const adjacentDefault = testCase.value !== "managed_and_adjacent";
     assert.equal(
       await placement.inputValue(),
-      adjacentOnly ? "adjacent" : "managed",
+      adjacentDefault ? "adjacent" : "managed",
     );
     assert.deepEqual(
       await placement
@@ -107,6 +110,7 @@ export async function verifyBatchBackupCapability(
         .evaluateAll((options) => options.map((option) => option.value)),
       adjacentOnly ? ["adjacent"] : ["managed", "adjacent"],
     );
+    if (!adjacentOnly) await placement.selectOption("managed");
     await page.getByRole("button", { name: "Back up", exact: true }).click();
     const report = page.getByRole("dialog", {
       name: "Backup results",
@@ -122,6 +126,11 @@ export async function verifyBatchBackupCapability(
     await tools.click();
     await selected.click();
     await placement.waitFor();
+    assert.equal(
+      await placement.inputValue(),
+      adjacentDefault ? "adjacent" : "managed",
+      "fresh dialogs reset placement after an explicit Managed run",
+    );
     if (!adjacentOnly) await placement.selectOption("adjacent");
     assert.equal(await placement.inputValue(), "adjacent");
     await page.getByRole("button", { name: "Back up", exact: true }).click();

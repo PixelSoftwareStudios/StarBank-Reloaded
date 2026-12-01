@@ -17,6 +17,7 @@ test("batch backup accepts only closed native placement capabilities", async () 
   for (const value of [
     "unavailable",
     "adjacent_only",
+    "adjacent_and_default_managed",
     "managed_and_adjacent",
   ]) {
     mockIPC((command, args) => {

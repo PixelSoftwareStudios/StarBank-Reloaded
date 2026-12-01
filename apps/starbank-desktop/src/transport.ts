@@ -27,7 +27,11 @@ const optionalFileReply = v.nullable(fileDialogReply);
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
 const backupChoices = v.object({
   scope: v.optional(
-    v.picklist(["all_authorized", "adjacent_only"]),
+    v.picklist([
+      "all_authorized",
+      "adjacent_only",
+      "adjacent_and_default_managed",
+    ]),
     "all_authorized",
   ),
   records: v.array(
@@ -148,6 +152,7 @@ export function canRevealBank(): Promise<boolean> {
 const batchBackupCapability = v.picklist([
   "unavailable",
   "adjacent_only",
+  "adjacent_and_default_managed",
   "managed_and_adjacent",
 ]);
 export type BatchBackupCapability = v.InferOutput<typeof batchBackupCapability>;
