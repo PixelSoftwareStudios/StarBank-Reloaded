@@ -316,6 +316,30 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::default_backup_directory_tests::files::local_ntfs_default_backup_file_reads_refuse_reparse_targets)'
+      - name: Qualify guarded Windows default backup pairs
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=backup_storage::guarded_default_tests::local_ntfs_default_catalog_pairs_restart_and_export_preserve_source)'
+      - name: Qualify closed Windows default backup access
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=backup_storage::guarded_default_tests::local_ntfs_default_catalog_closed_storage_refusals_have_no_effects)'
+      - name: Qualify Windows default backup health
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=backup_storage::guarded_default_tests::health::local_ntfs_default_catalog_health_uses_scoped_private_pair_reads)'
 
   wasm:
     name: Pure Rust on wasm32

@@ -23,6 +23,8 @@ const MAX_DIRECTORY_ENTRIES: usize = 10_000;
 mod error;
 #[cfg(windows)]
 mod guarded_adjacent;
+#[cfg(windows)]
+mod guarded_default;
 mod snapshot;
 
 pub use error::NativeBackupError;

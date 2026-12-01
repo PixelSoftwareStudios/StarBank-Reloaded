@@ -11,6 +11,14 @@ use crate::{
 	commit, read_snapshot,
 };
 
+#[cfg(windows)]
+use crate::{WindowsDefaultBackupDirectory, WindowsSourceReadGuard};
+#[cfg(windows)]
+use guarded_default::GuardedDefault;
+
+#[cfg(windows)]
+mod guarded_default;
+
 #[derive(Clone, Copy)]
 pub(super) struct NativeStorage<'a> {
 	access: Access<'a>,
@@ -27,13 +35,17 @@ enum Access<'a> {
 	GuardedCreate(GuardedSource<'a>),
 	#[cfg(windows)]
 	GuardedRead(GuardedSource<'a>),
+	#[cfg(windows)]
+	GuardedDefaultCreate(GuardedDefault<'a>),
+	#[cfg(windows)]
+	GuardedDefaultRead(GuardedDefault<'a>),
 }
 
 #[cfg(windows)]
 #[derive(Clone, Copy)]
 struct GuardedSource<'a> {
 	path: &'a Path,
-	guard: &'a crate::WindowsSourceReadGuard,
+	guard: &'a WindowsSourceReadGuard,
 }
 
 impl<'a> NativeStorage<'a> {
@@ -76,6 +88,30 @@ impl<'a> NativeStorage<'a> {
 		}
 	}
 
+	#[cfg(windows)]
+	pub(super) fn guarded_default(
+		path: &'a Path,
+		guard: &'a WindowsSourceReadGuard,
+		directory: &'a WindowsDefaultBackupDirectory,
+	) -> Result<Self, StorageError> {
+		Ok(Self {
+			access: Access::GuardedDefaultCreate(GuardedDefault::new(path, guard, directory)?),
+			read_limit: usize::MAX,
+		})
+	}
+
+	#[cfg(windows)]
+	pub(super) fn read_guarded_default(
+		path: &'a Path,
+		guard: &'a WindowsSourceReadGuard,
+		directory: &'a WindowsDefaultBackupDirectory,
+	) -> Result<Self, StorageError> {
+		Ok(Self {
+			access: Access::GuardedDefaultRead(GuardedDefault::new(path, guard, directory)?),
+			read_limit: usize::MAX,
+		})
+	}
+
 	pub(super) fn with_read_limit(mut self, limit: usize) -> Self {
 		self.read_limit = limit;
 		self
@@ -99,6 +135,10 @@ impl<'a> NativeStorage<'a> {
 			Access::GuardedRead(source) => source
 				.guard
 				.read_adjacent_snapshot(source.path, path, max_bytes),
+			#[cfg(windows)]
+			Access::GuardedDefaultCreate(scope) => scope.read_source_or_child(path, max_bytes),
+			#[cfg(windows)]
+			Access::GuardedDefaultRead(scope) => scope.read_child(path, max_bytes),
 			Access::Native {
 				destination,
 				selected,
@@ -124,7 +164,9 @@ impl<'a> NativeStorage<'a> {
 	) -> CommitOutcome {
 		match self.access {
 			#[cfg(windows)]
-			Access::GuardedRead(_) => CommitOutcome::RejectedUnchanged(StorageError::Conflict),
+			Access::GuardedRead(_) | Access::GuardedDefaultRead(_) => {
+				CommitOutcome::RejectedUnchanged(StorageError::Conflict)
+			}
 			#[cfg(windows)]
 			Access::GuardedCreate(source) => {
 				if path.parent() != source.path.parent()
@@ -134,6 +176,8 @@ impl<'a> NativeStorage<'a> {
 				}
 				crate::windows::commit_guarded_adjacent(path, bytes, max_bytes, source.guard)
 			}
+			#[cfg(windows)]
+			Access::GuardedDefaultCreate(scope) => scope.create_child(path, bytes, intent, max_bytes),
 			Access::Native { destination, .. } => {
 				match destination.filter(|directory| path.parent() == Some(directory.path())) {
 					Some(directory) => directory.commit(path, bytes, intent, max_bytes),
@@ -194,8 +238,16 @@ impl BackupStorage for NativeStorage<'_> {
 		record: &BackupRecord,
 	) -> Result<(), RecordFailure<Self::Error, Self::Issue>> {
 		#[cfg(windows)]
-		if matches!(self.access, Access::GuardedRead(_)) {
-			return Err(RecordFailure::Rejected(StorageError::Conflict));
+		match self.access {
+			Access::GuardedRead(_) | Access::GuardedDefaultRead(_) => {
+				return Err(RecordFailure::Rejected(StorageError::Conflict));
+			}
+			Access::GuardedDefaultCreate(scope) => {
+				scope
+					.require_record(record)
+					.map_err(RecordFailure::Rejected)?;
+			}
+			Access::Native { .. } | Access::GuardedCreate(_) => {}
 		}
 		let metadata = Metadata::from_record(record).map_err(RecordFailure::Rejected)?;
 		let bytes = serde_json::to_vec(&metadata).map_err(|error| {
@@ -218,3 +270,6 @@ mod tests;
 
 #[cfg(all(test, windows))]
 mod guarded_tests;
+
+#[cfg(all(test, windows))]
+mod guarded_default_tests;
