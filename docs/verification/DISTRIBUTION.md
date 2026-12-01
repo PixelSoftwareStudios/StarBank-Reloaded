@@ -58,6 +58,12 @@ The current positive probe selects the fixed Ubuntu Azure archive only for amd64
 
 This qualifies dependency retrieval, configuration and linked ELF resolution on that pinned base, not the smallest possible dependency set, every dynamically loaded module/resource, or application runtime behavior. No GUI or application main was launched by these checks. The packages remain unsigned debug builds; minimal-system GUI launching, signed release packages and the existing platform association acceptance remain separate work. Exact resolved package versions and artifact hashes are not reproduced here because their job-log values were not yet collected.
 
+### Optimized dependency-download deadline
+
+At `d75fbf6`, the x64 optimized dependency step reached its eight-minute limit while APT was still fetching the resolved signed graph. The last recorded transfer was WebKitGTK's 25.5 MB package, 55 seconds before termination; no dependency rejection or download error was logged. Installation, loader verification, purge and performance did not complete and are not qualified by that run. [Timed-out positive installation](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46709884373/job/142866126121)
+
+Only the optimized dependency step now permits twelve minutes. At the observed start time that would leave 36m02s under the unchanged 55-minute job budget, including the separate unchanged twelve-minute measurement bound. The debug dependency limit, fixed signed repository, one install attempt, negative control, payload/loader/purge assertions and measurement gates are unchanged. Actionlint and whitespace/docs checks passed; successful execution under the new deadline remains pending a fresh run.
+
 ## Windows running-instance delivery
 
 The Windows association passes a selected bank through startup arguments. The desktop claims a logon-scoped local pipe before creating its window and forwards subsequent launches into the existing guarded pending-open queue. The sender reports refusals or uncertain delivery without automatically retrying. A retained handle keeps endpoint ownership while an editor is active even if the listener stops. Five native headless transport probes, including endpoint retention, passed at `933feec`. At `836efb7`, the windowless app-queue integration and all 97 Windows desktop tests passed. Explorer delivery and foreground focus remain unverified. [Transport and desktop qualification](../../crates/platform/starbank-instance/verification/WINDOWS_INSTANCE.md)

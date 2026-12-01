@@ -77,7 +77,7 @@ jobs:
           DEB_PATH: ${{ steps.release_package.outputs.path }}
         run: bash apps/starbank-desktop/verification/linux-file-association.sh "$DEB_PATH"
       - name: Resolve release dependencies in minimal Ubuntu
-        timeout-minutes: 8
+        timeout-minutes: 12
         env:
           DEB_PATH: ${{ steps.release_package.outputs.path }}
           DEB_VERSION: ${{ steps.release_package.outputs.version }}
