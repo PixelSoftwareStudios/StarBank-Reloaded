@@ -481,3 +481,6 @@ mod rename_qualification;
 
 #[cfg(test)]
 mod stream_qualification;
+
+#[cfg(test)]
+mod transaction_qualification;
