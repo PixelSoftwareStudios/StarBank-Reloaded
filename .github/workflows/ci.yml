@@ -31,6 +31,8 @@ jobs:
       - name: Test isolated Linux resource counter bookkeeping
         run: python3 -B apps/starbank-desktop/verification/native-performance/test_linux_cgroup.py
       - run: python3 -B apps/starbank-desktop/verification/test_verify_package.py
+      - name: Test pinned NSIS cache preparation without binaries
+        run: python3 -B apps/starbank-desktop/verification/test_prepare_windows_nsis.py
       - run: cargo run --locked -p starbank-source-check
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
@@ -388,9 +390,16 @@ jobs:
         run: >-
           python3 apps/starbank-desktop/verification/verify_package.py
           target/release/bundle "${{ runner.os }}" "${{ runner.arch }}"
+      - name: Prepare the pinned release NSIS toolset
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: python -B apps/starbank-desktop/verification/prepare_windows_nsis.py
       - name: Build the unsigned release NSIS installer
         if: runner.os == 'Windows'
-        run: pnpm --filter starbank-desktop exec tauri build --bundles nsis --no-sign -- --locked
+        run: >-
+          pnpm --filter starbank-desktop exec tauri build --bundles nsis --no-sign
+          --config "${{ github.workspace }}/apps/starbank-desktop/verification/nsis-cache.config.json"
+          -- --locked
       - name: Verify silent release NSIS install and uninstall
         if: runner.os == 'Windows'
         shell: pwsh
@@ -563,9 +572,16 @@ jobs:
             /usr/bin/starbank-desktop "$RUNNER_TEMP/starbank-close-window" \
             "$RUNNER_TEMP/starbank-clipboard-read" "$RUNNER_TEMP/starbank-accessibility" \
             "$PWD/target/debug/starbank"
+      - name: Prepare the pinned NSIS toolset
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        run: python -B apps/starbank-desktop/verification/prepare_windows_nsis.py
       - name: Build the unsigned NSIS installer
         if: runner.os == 'Windows'
-        run: pnpm --filter starbank-desktop exec tauri build --bundles nsis --no-sign --debug -- --locked
+        run: >-
+          pnpm --filter starbank-desktop exec tauri build --bundles nsis --no-sign --debug
+          --config "${{ github.workspace }}/apps/starbank-desktop/verification/nsis-cache.config.json"
+          -- --locked
       - name: Verify silent NSIS install and uninstall
         if: runner.os == 'Windows'
         shell: pwsh
