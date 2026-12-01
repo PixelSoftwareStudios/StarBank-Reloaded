@@ -14,6 +14,10 @@ mod ea;
 pub(super) mod security;
 mod streams;
 
+pub(super) use streams::{
+	BINARY_MARKER_BYTE, BINARY_STREAM_BYTES, BINARY_STREAM_SUFFIX, BinaryStreamExpectation,
+};
+
 use super::{
 	AFTER, BANK_NAME, BEFORE, DirectoryScope, FileSnapshot, Identity, NO_REPARSE_OR_RECALL,
 	PARTIAL, TxTarget, assert_same_object, handle, prepare_reduced_fixture, seek_start,
@@ -159,6 +163,22 @@ pub(super) enum StreamObservation {
 }
 
 impl MetadataSnapshot {
+	/// Compares one explicit binary-stream marker while every other selected field is preserved.
+	pub(super) fn require_binary_marker(&self, current: &Self) -> io::Result<()> {
+		if current.ea != self.ea
+			|| current.security != self.security
+			|| current.streams != self.streams.with_binary_marker()?
+			|| current.basic.created != self.basic.created
+			|| current.basic.attributes & !FILE_ATTRIBUTE_ARCHIVE
+				!= self.basic.attributes & !FILE_ATTRIBUTE_ARCHIVE
+		{
+			return Err(io::Error::other(
+				"binary stream marker or unaffected selected metadata differs",
+			));
+		}
+		Ok(())
+	}
+
 	pub(super) fn security(&self) -> &security::SecuritySnapshot {
 		&self.security
 	}
@@ -255,12 +275,22 @@ impl MetadataSnapshot {
 	}
 
 	pub(super) fn read(file: &File) -> io::Result<Self> {
+		Self::read_with_binary_marker(file, BinaryStreamExpectation::Original)
+	}
+
+	pub(super) fn read_with_binary_marker(
+		file: &File,
+		binary: BinaryStreamExpectation,
+	) -> io::Result<Self> {
 		let basic = observed("basic metadata", BasicSnapshot::read(file))?;
 		let snapshot = Self {
 			basic,
 			ea: observed("extended attributes", ea::read(file))?,
 			security: observed("owner/group/DACL", security::read(file))?,
-			streams: observed("named streams", streams::read(file))?,
+			streams: observed(
+				"named streams",
+				streams::read_with_binary_marker(file, binary),
+			)?,
 		};
 		assert_eq!(
 			observed("basic metadata recheck", BasicSnapshot::read(file))?,

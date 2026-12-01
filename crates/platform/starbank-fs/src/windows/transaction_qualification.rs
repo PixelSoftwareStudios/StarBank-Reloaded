@@ -31,6 +31,7 @@ mod handle;
 mod metadata;
 mod metadata_actor;
 mod postcommit;
+mod preexisting_writer;
 mod process;
 mod recovery_scope;
 mod security_actor;

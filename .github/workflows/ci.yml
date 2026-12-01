@@ -425,6 +425,22 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::recovery_scope::tests::local_ntfs_recovery_scope_refuses_directory_reparse)'
+      - name: Probe preexisting ordinary Windows data writer
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::preexisting_writer::local_ntfs_transactional_preexisting_unnamed_writer_refuses_or_excludes_change)'
+      - name: Probe preexisting Windows named-stream writer
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::preexisting_writer::local_ntfs_transactional_preexisting_binary_ads_writer_refuses_or_excludes_change)'
 
   wasm:
     name: Pure Rust on wasm32

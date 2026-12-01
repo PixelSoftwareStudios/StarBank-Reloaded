@@ -18,20 +18,56 @@ use crate::windows::{
 use super::super::{MAX_BYTES, handle::VolumePath};
 
 const UNNAMED: &str = "::$DATA";
+pub(in crate::windows::transaction_qualification) const BINARY_STREAM_SUFFIX: &str =
+	":Bank Binary:$DATA";
+pub(in crate::windows::transaction_qualification) const BINARY_STREAM_BYTES: &[u8] =
+	b"\0\xffNTFS\0\xa3";
+pub(in crate::windows::transaction_qualification) const BINARY_MARKER_BYTE: u8 = b'!';
+const MARKED_BINARY_BYTES: &[u8] = b"!\xffNTFS\0\xa3";
 const NAMED: [(&str, &[u8]); 3] = [
-	(":Bank Binary:$DATA", b"\0\xffNTFS\0\xa3"),
+	(BINARY_STREAM_SUFFIX, BINARY_STREAM_BYTES),
 	(":Bank É 二 🙂:$DATA", b"unicode stream name"),
 	(":Bank Empty:$DATA", b""),
 ];
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct StreamSnapshot(Vec<NamedStream>);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct NamedStream {
 	name: Vec<u16>,
 	size: u64,
 	sha256: [u8; 32],
+}
+
+impl StreamSnapshot {
+	pub(super) fn with_binary_marker(&self) -> io::Result<Self> {
+		let mut expected = self.clone();
+		let stream = expected
+			.0
+			.iter_mut()
+			.find(|stream| {
+				stream
+					.name
+					.iter()
+					.copied()
+					.eq(BINARY_STREAM_SUFFIX.encode_utf16())
+			})
+			.ok_or_else(|| invalid("the binary fixture stream is absent"))?;
+		if stream.size != BINARY_STREAM_BYTES.len() as u64
+			|| stream.sha256 != <[u8; 32]>::from(Sha256::digest(BINARY_STREAM_BYTES))
+		{
+			return Err(invalid("the original binary fixture stream differs"));
+		}
+		stream.sha256 = Sha256::digest(MARKED_BINARY_BYTES).into();
+		Ok(expected)
+	}
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::windows::transaction_qualification) enum BinaryStreamExpectation {
+	Original,
+	Marked,
 }
 
 /// Seeds only the listed stream names on the held owned NTFS fixture.
@@ -52,6 +88,14 @@ pub(super) fn seed(source: &File) -> io::Result<()> {
 /// Captures every named stream on the held source, with both exact inventory checks.
 /// The caller retains the no-delete source and directory scope through the whole read.
 pub(super) fn read(source: &File) -> io::Result<StreamSnapshot> {
+	read_with_binary_marker(source, BinaryStreamExpectation::Original)
+}
+
+/// Changes only the fixed binary fixture's expected first byte, retaining all bounds.
+pub(super) fn read_with_binary_marker(
+	source: &File,
+	binary: BinaryStreamExpectation,
+) -> io::Result<StreamSnapshot> {
 	let before = Observation::read(source).map_err(io::Error::other)?;
 	let source_path = VolumePath::from_handle(source).map_err(io::Error::other)?;
 	let observed = inventory(source)?;
@@ -63,6 +107,12 @@ pub(super) fn read(source: &File) -> io::Result<StreamSnapshot> {
 	check_entry(&observed, UNNAMED, before.len)?;
 	let mut streams = Vec::with_capacity(NAMED.len());
 	for (name, expected) in NAMED {
+		let expected =
+			if name == BINARY_STREAM_SUFFIX && matches!(binary, BinaryStreamExpectation::Marked) {
+				MARKED_BINARY_BYTES
+			} else {
+				expected
+			};
 		let entry = check_entry(&observed, name, expected.len() as u64)?;
 		let mut bytes = Vec::new();
 		open_named(&source_path.path, before.identity, name, false)?
