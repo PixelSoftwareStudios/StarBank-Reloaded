@@ -14,8 +14,13 @@ use windows_sys::Win32::{
 		Authorization::{SE_FILE_OBJECT, SetSecurityInfo},
 		DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, PROTECTED_DACL_SECURITY_INFORMATION,
 	},
-	Storage::FileSystem::{FILE_APPEND_DATA, FILE_EXECUTE},
+	Storage::FileSystem::{FILE_APPEND_DATA, FILE_EXECUTE, WRITE_OWNER},
 };
+
+const ACTIVE_MARKER_DENIED: u32 = FILE_EXECUTE | FILE_APPEND_DATA;
+// Unlike the active marker, this distinct control permits GENERIC_READ|GENERIC_WRITE
+// admission afterward. It changes no owner/group and proves no WRITE_OWNER exclusion.
+const FRESHNESS_CONTROL_DENIED: u32 = FILE_EXECUTE | WRITE_OWNER;
 
 #[derive(Debug)]
 pub(super) enum SetResult {
@@ -36,13 +41,20 @@ pub(super) fn set_active(file: &File) -> io::Result<SetResult> {
 	set_for(file, Phase::Active)
 }
 
+pub(super) fn set_freshness_control(file: &File) -> io::Result<SetResult> {
+	set_with_denied(file, Phase::Control, FRESHNESS_CONTROL_DENIED)
+}
+
 fn set_for(file: &File, phase: Phase) -> io::Result<SetResult> {
+	set_with_denied(file, phase, ACTIVE_MARKER_DENIED)
+}
+
+fn set_with_denied(file: &File, phase: Phase, denied: u32) -> io::Result<SetResult> {
 	let before = security::read(file)?;
 	let user = EffectiveToken::current()
 		.and_then(|token| token.user())
 		.map_err(io::Error::other)?;
-	// Narrow only append rights; preserve read, WRITE_DAC and DELETE for observation/cleanup.
-	let denied = FILE_EXECUTE | FILE_APPEND_DATA;
+	// Both marker shapes preserve read, WRITE_DAC and DELETE for observation/cleanup.
 	let descriptor =
 		SecurityDescriptor::from_sddl(&format!("D:P(D;;{denied:#x};;;WD)(A;;FA;;;{user})"))
 			.map_err(io::Error::other)?;

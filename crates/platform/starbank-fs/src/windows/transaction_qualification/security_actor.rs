@@ -11,6 +11,7 @@
 
 mod actor;
 mod marker;
+mod prewrite;
 
 use super::{
 	AFTER, BEFORE, FileSnapshot, StorageError, TxTarget, assert_same_object, handle,
