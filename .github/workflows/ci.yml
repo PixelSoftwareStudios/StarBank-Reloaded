@@ -441,6 +441,20 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::preexisting_writer::local_ntfs_transactional_preexisting_binary_ads_writer_refuses_or_excludes_change)'
+      - name: Qualify sealed private Windows recovery copies
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::recovery_scope::evidence::tests::local_ntfs_recovery_evidence_seals_and_reopens_exact_copies)'
+      - name: Qualify Windows recovery evidence refusals
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::recovery_scope::evidence::tests::local_ntfs_recovery_evidence_refuses_collisions_and_unverified_copies)'
 
   wasm:
     name: Pure Rust on wasm32

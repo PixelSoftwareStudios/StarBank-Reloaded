@@ -19,6 +19,7 @@ use crate::{
 	},
 };
 
+pub(super) mod evidence;
 mod tests;
 
 const RECOVERY_DIRECTORY: &str = "Recovery";
