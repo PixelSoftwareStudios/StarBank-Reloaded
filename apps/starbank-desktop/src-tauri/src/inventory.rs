@@ -309,8 +309,22 @@ pub(crate) async fn inventory_backup_status(
 	let app = window.app_handle().clone();
 	tauri::async_runtime::spawn_blocking(move || {
 		let inventory = app.state::<InventoryService>();
+		#[cfg(windows)]
+		let app_data = crate::backup::windows_default_managed_backups_qualified()
+			.then(|| app.path().app_data_dir());
+		#[cfg(windows)]
+		let default = {
+			use crate::backup_status::windows_default::DefaultBackupStatus;
+			match &app_data {
+				None => DefaultBackupStatus::Disabled,
+				Some(Ok(path)) => DefaultBackupStatus::Resolved(path),
+				Some(Err(_)) => DefaultBackupStatus::Unavailable,
+			}
+		};
 		inventory.recorded_backups(
 			generation,
+			#[cfg(windows)]
+			default,
 			#[cfg(not(windows))]
 			|| crate::backup_location::backup_history(&app),
 		)

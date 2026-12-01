@@ -24,6 +24,7 @@ impl InventoryService {
 	pub(super) fn recorded_backups(
 		&self,
 		generation: u64,
+		#[cfg(windows)] default: crate::backup_status::windows_default::DefaultBackupStatus<'_>,
 		#[cfg(not(windows))] history: impl FnOnce() -> ManagedBackupHistory,
 	) -> Result<Vec<InventoryBackupStatus>, InventoryError> {
 		let _lease = self
@@ -38,7 +39,7 @@ impl InventoryService {
 			state.banks.clone()
 		};
 		#[cfg(windows)]
-		let report = windows::observe(targets);
+		let report = windows::observe(targets, default);
 		#[cfg(not(windows))]
 		let report = observe(targets, history);
 		self.validate_batch_generation(generation)?;

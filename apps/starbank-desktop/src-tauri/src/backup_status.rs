@@ -20,6 +20,8 @@ use crate::{backup::fresh_catalog, backup_location::ManagedBackupHistory};
 
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) mod windows_default;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -62,10 +64,18 @@ fn status_for_selection(
 ) -> Result<ActiveBackupStatus, CommandError> {
 	#[cfg(windows)]
 	{
+		let app_data = crate::backup::windows_default_managed_backups_qualified()
+			.then(|| app.path().app_data_dir());
+		let default = match &app_data {
+			None => windows_default::DefaultBackupStatus::Disabled,
+			Some(Ok(path)) => windows_default::DefaultBackupStatus::Resolved(path),
+			Some(Err(_)) => windows_default::DefaultBackupStatus::Unavailable,
+		};
 		windows::for_selection(
 			&app.state::<DesktopEngine>(),
 			&app.state::<crate::inventory::InventoryService>(),
 			target,
+			default,
 		)
 	}
 	#[cfg(not(windows))]

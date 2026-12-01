@@ -30,7 +30,12 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 	service
 		.scan_with_roots(ScanMode::Manual(root.clone()), &[])
 		.expect("publish collection");
-	let statuses = service.recorded_backups(GENERATION).expect("status");
+	let statuses = service
+		.recorded_backups(
+			GENERATION,
+			crate::backup_status::windows_default::DefaultBackupStatus::Disabled,
+		)
+		.expect("status");
 	assert_eq!(statuses.len(), 2);
 	assert_eq!(
 		statuses
@@ -48,23 +53,35 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 	);
 	assert!(!serde_json::to_string(&statuses)?.contains(sandbox.to_string_lossy().as_ref()));
 	assert!(matches!(
-		service.recorded_backups(GENERATION - 1),
+		service.recorded_backups(
+			GENERATION - 1,
+			crate::backup_status::windows_default::DefaultBackupStatus::Disabled
+		),
 		Err(InventoryError::StaleBank)
 	));
 	let active = service.start_scan(ScanMode::Refresh).expect("active scan");
 	let current_generation = active.generation;
 	assert!(matches!(
-		service.recorded_backups(active.generation),
+		service.recorded_backups(
+			active.generation,
+			crate::backup_status::windows_default::DefaultBackupStatus::Disabled
+		),
 		Err(InventoryError::StaleBank)
 	));
 	drop(active);
 	assert!(matches!(
-		service.recorded_backups(GENERATION),
+		service.recorded_backups(
+			GENERATION,
+			crate::backup_status::windows_default::DefaultBackupStatus::Disabled
+		),
 		Err(InventoryError::StaleBank)
 	));
 	assert!(
 		service
-			.recorded_backups(current_generation)
+			.recorded_backups(
+				current_generation,
+				crate::backup_status::windows_default::DefaultBackupStatus::Disabled
+			)
 			.expect("current status after releasing the scan lease")
 			.iter()
 			.any(|row| row.state == BackupPresence::Recorded)
@@ -72,7 +89,10 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 	fs::write(&sidecar, b"invalid metadata")?;
 	assert!(
 		service
-			.recorded_backups(current_generation)
+			.recorded_backups(
+				current_generation,
+				crate::backup_status::windows_default::DefaultBackupStatus::Disabled
+			)
 			.expect("suspect status")
 			.iter()
 			.all(|row| row.state == BackupPresence::Unknown)
@@ -85,7 +105,10 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 	fs::rename(displaced.join("Banks"), &parent)?;
 	assert!(
 		service
-			.recorded_backups(current_generation)
+			.recorded_backups(
+				current_generation,
+				crate::backup_status::windows_default::DefaultBackupStatus::Disabled
+			)
 			.expect("retired-root status")
 			.iter()
 			.all(|row| row.state == BackupPresence::Unknown)
@@ -99,3 +122,5 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 	temporary.close()?;
 	Ok(())
 }
+
+mod default;

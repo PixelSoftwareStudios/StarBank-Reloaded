@@ -107,7 +107,12 @@ impl Fixture {
 	}
 
 	fn status(&self) -> io::Result<ActiveBackupStatus> {
-		app(for_selection(&self.engine, &self.inventory, &self.target()))
+		app(for_selection(
+			&self.engine,
+			&self.inventory,
+			&self.target(),
+			DefaultBackupStatus::Disabled,
+		))
 	}
 
 	fn assert_recorded(&self) -> io::Result<()> {
@@ -198,15 +203,39 @@ fn local_ntfs_active_status_refuses_stale_target_and_changed_source() -> io::Res
 	let stale = fixture.target();
 	let mut foreign = fixture.target();
 	foreign.document_id = "foreign-document".into();
-	assert!(for_selection(&fixture.engine, &fixture.inventory, &foreign).is_err());
+	assert!(
+		for_selection(
+			&fixture.engine,
+			&fixture.inventory,
+			&foreign,
+			DefaultBackupStatus::Disabled
+		)
+		.is_err()
+	);
 	fixture.edit("010")?;
-	assert!(for_selection(&fixture.engine, &fixture.inventory, &stale).is_err());
+	assert!(
+		for_selection(
+			&fixture.engine,
+			&fixture.inventory,
+			&stale,
+			DefaultBackupStatus::Disabled
+		)
+		.is_err()
+	);
 	fixture.assert_recorded()?;
 	let target = fixture.target();
 	let before = selected(&fixture.engine, &target).expect("pinned selection");
 	let external = utf16(&LIVE.replace("007", "011"));
 	fs::write(&fixture.source, &external)?;
-	assert!(for_selection(&fixture.engine, &fixture.inventory, &target).is_err());
+	assert!(
+		for_selection(
+			&fixture.engine,
+			&fixture.inventory,
+			&target,
+			DefaultBackupStatus::Disabled
+		)
+		.is_err()
+	);
 	assert_eq!(
 		selected(&fixture.engine, &target).expect("cached selection unchanged"),
 		before
@@ -221,3 +250,5 @@ fn local_ntfs_active_status_refuses_stale_target_and_changed_source() -> io::Res
 	assert_eq!(fs::read(&fixture.backup)?, utf16(ORIGINAL));
 	Ok(())
 }
+
+mod default;

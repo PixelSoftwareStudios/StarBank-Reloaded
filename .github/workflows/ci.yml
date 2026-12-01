@@ -340,6 +340,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=backup_storage::guarded_default_tests::health::local_ntfs_default_catalog_health_uses_scoped_private_pair_reads)'
+      - name: Qualify Windows default backup metadata presence
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=backup_presence::guarded::default_tests::local_ntfs_guarded_default_presence_shares_budget_without_payload_reads)'
 
   wasm:
     name: Pure Rust on wasm32
@@ -710,6 +718,29 @@ jobs:
               throw "The exact ignored Windows history case was not listed: $historyCase"
             }
             & cargo @historyTestArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Qualify Windows default-folder history and copy export
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $defaultCases = @(
+            'backup::windows_history::tests::default_managed::local_ntfs_default_managed_history_preserves_adjacent_history_and_source',
+            'backup::export_copy::windows_tests::local_ntfs_default_history_copy_preserves_dirty_editor_source_and_review',
+            'backup::export_copy::windows_tests::local_ntfs_default_history_export_rejects_replaced_directory',
+            'backup::export_copy::windows_tests::local_ntfs_default_history_export_rechecks_picker_changes',
+            'backup_status::windows::tests::default::local_ntfs_active_default_status_is_metadata_only_partial_and_read_only',
+            'inventory::backup_status::windows::tests::default::local_ntfs_bulk_default_status_is_partial_metadata_only_and_root_bound'
+          )
+          foreach ($defaultCase in $defaultCases) {
+            $defaultTestArgs = @('test', '--locked', '-p', 'starbank-desktop', '--bin', 'starbank-desktop', '--no-default-features', '--features', 'desktop', $defaultCase, '--', '--ignored', '--exact', '--test-threads=1', '--color', 'never')
+            $defaultListing = & cargo @defaultTestArgs --list
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if (-not ($defaultListing -ccontains "${defaultCase}: test")) {
+              throw "The exact ignored Windows default-folder case was not listed: $defaultCase"
+            }
+            & cargo @defaultTestArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
       - name: Install the owned Linux measurement launcher

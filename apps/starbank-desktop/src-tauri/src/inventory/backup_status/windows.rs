@@ -1,10 +1,16 @@
 use std::collections::BTreeMap;
 
-use starbank_fs::{BackupPresence, backup_source, scan_guarded_adjacent_backup_presence};
+use crate::backup_status::windows_default::DefaultBackupStatus;
+use starbank_fs::{
+	BackupPresence, WindowsDefaultBackupDirectory, backup_source, scan_guarded_backup_presence,
+};
 
 use super::{super::BankAuthority, InventoryBackupStatus};
 
-pub(super) fn observe(targets: BTreeMap<String, BankAuthority>) -> Vec<InventoryBackupStatus> {
+pub(super) fn observe(
+	targets: BTreeMap<String, BankAuthority>,
+	default: DefaultBackupStatus<'_>,
+) -> Vec<InventoryBackupStatus> {
 	let mut report = Vec::with_capacity(targets.len());
 	let mut admitted = Vec::new();
 	for (bank_id, authority) in targets {
@@ -23,10 +29,16 @@ pub(super) fn observe(targets: BTreeMap<String, BankAuthority>) -> Vec<Inventory
 		.iter()
 		.map(|(_, source, guard)| (source, guard))
 		.collect::<Vec<_>>();
-	let states = scan_guarded_adjacent_backup_presence(&sources);
+	let directory = match default {
+		DefaultBackupStatus::Resolved(path) => WindowsDefaultBackupDirectory::open_existing(path)
+			.ok()
+			.flatten(),
+		DefaultBackupStatus::Disabled | DefaultBackupStatus::Unavailable => None,
+	};
+	let states = scan_guarded_backup_presence(&sources, directory.as_ref());
 	for ((position, _, _), state) in admitted.iter().zip(states) {
-		// The DTO reports overall history. Adjacent absence cannot rule out managed
-		// history, which this Windows route deliberately does not access.
+		// The DTO reports overall history. Even an empty adjacent/default scan
+		// cannot rule out unsupported custom managed history.
 		if state == BackupPresence::Recorded {
 			report[*position].state = state;
 		}
