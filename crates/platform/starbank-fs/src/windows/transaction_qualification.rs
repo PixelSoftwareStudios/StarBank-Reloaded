@@ -1,6 +1,6 @@
 //! Opt-in TxF feasibility probe on owned local NTFS files under a reduced token.
 //!
-//! The probe covers one unnamed-stream transaction, rollback, and stale-input refusal.
+//! The probe covers a rejected read handoff, rollback, and stale-input refusal.
 //! It does not qualify security metadata, external writers, or crash or power-loss durability.
 
 use std::{
@@ -40,12 +40,13 @@ const MAX_BYTES: usize = 4096;
 
 #[test]
 #[ignore = "requires native Windows with an ordinary local NTFS temporary directory"]
-fn local_ntfs_transactional_write_handoff() -> Result<(), Box<dyn Error>> {
+fn local_ntfs_transactional_handoff_refusal_and_rollback() -> Result<(), Box<dyn Error>> {
 	let temporary = tempfile::TempDir::new()?;
 	let root = prepare_reduced_fixture(&temporary)?;
 	with_reduced_token(move || {
-		let (path, opening) = fixture(&root, "commit")?;
-		qualify_commit(&path, &opening).inspect_err(|error| eprintln!("TxF commit: {error}"))?;
+		let (path, opening) = fixture(&root, "handoff")?;
+		qualify_rejected_handoff(&path, &opening)
+			.inspect_err(|error| eprintln!("TxF handoff refusal: {error}"))?;
 
 		let (path, opening) = fixture(&root, "rollback")?;
 		qualify_rollback(&path, &opening)
@@ -89,7 +90,7 @@ fn fixture(root: &Path, scenario: &str) -> Result<(PathBuf, FileSnapshot), Box<d
 	Ok((path, opening))
 }
 
-fn qualify_commit(path: &Path, opening: &FileSnapshot) -> Result<(), Box<dyn Error>> {
+fn qualify_rejected_handoff(path: &Path, opening: &FileSnapshot) -> Result<(), Box<dyn Error>> {
 	let target = TxTarget::open(path)?;
 	let rename = fs::rename(path, path.with_file_name(ALTERNATE_NAME));
 	assert_eq!(
@@ -103,7 +104,7 @@ fn qualify_commit(path: &Path, opening: &FileSnapshot) -> Result<(), Box<dyn Err
 	);
 	let transaction = handle::Transaction::begin()?;
 	let mut writer = target.checked_writer(&transaction, opening.fingerprint())?;
-	eprintln!("TxF commit: existing transactional writer matched the opening fingerprint");
+	eprintln!("TxF handoff: existing transactional writer matched the opening fingerprint");
 	seek_start(&writer)?;
 	writer.write_all(AFTER)?;
 	assert_eq!(writer.stream_position()?, AFTER.len() as u64);
@@ -118,21 +119,19 @@ fn qualify_commit(path: &Path, opening: &FileSnapshot) -> Result<(), Box<dyn Err
 	assert_same_object(opening, &inside);
 	assert_eq!(target.snapshot(&target.bridge)?.bytes(), BEFORE);
 	drop(writer);
-	let strict = target.scope.open_file(&target.leaf).inspect_err(|error| {
-		eprintln!("TxF commit: strict ordinary reader could not take over while the transaction was active: {error}");
-	})?;
-	assert_eq!(target.snapshot(&strict)?.bytes(), BEFORE);
-	eprintln!("TxF commit: closed the writer and took the strict ordinary reader before commit");
-	transaction.commit()?;
-	let after = target.snapshot(&strict)?;
-	assert_eq!(after.bytes(), AFTER);
-	assert_same_object(opening, &after);
+	let strict = target.scope.open_file(&target.leaf);
+	assert!(
+		matches!(&strict, Err(StorageError::Io { source, .. })
+			if source.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed())),
+		"the active transaction must reject strict-reader handoff with sharing violation: {strict:?}"
+	);
+	transaction.rollback()?;
 	let independent = read_snapshot(path, MAX_BYTES)?;
-	assert_eq!(independent.bytes(), AFTER);
-	assert_eq!(independent.fingerprint(), after.fingerprint());
+	assert_eq!(independent.bytes(), BEFORE);
+	assert_eq!(independent.fingerprint(), opening.fingerprint());
 	assert_known_metadata(path, opening, &independent)?;
 	eprintln!(
-		"TxF commit: verified the new bytes, original identities, known attributes, and named stream"
+		"TxF handoff: exact sharing refusal; rolled back and verified the opening bytes, fingerprint, and named stream"
 	);
 	Ok(())
 }

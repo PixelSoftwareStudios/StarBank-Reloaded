@@ -221,14 +221,14 @@ jobs:
       - run: cargo doc --workspace --exclude starbank-desktop --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
-      - name: Probe Windows transactional write handoff
+      - name: Verify Windows transactional handoff refusal and rollback
         if: runner.os == 'Windows'
         shell: pwsh
         timeout-minutes: 3
         run: >-
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
-          -E 'test(=windows::transaction_qualification::local_ntfs_transactional_write_handoff)'
+          -E 'test(=windows::transaction_qualification::local_ntfs_transactional_handoff_refusal_and_rollback)'
 
   wasm:
     name: Pure Rust on wasm32
