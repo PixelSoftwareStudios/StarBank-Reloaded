@@ -55,6 +55,7 @@ type ProfileCommand = Extract<
 
 export interface BrowserBankDocument extends BankEditorDocument {
   readonly sourceEncoding: EngineSourceEncoding;
+  readonly engineSignatureStatus: EngineSignatureStatus;
 }
 
 interface BankSnapshot {
@@ -196,6 +197,39 @@ export class BrowserBankSession {
       );
     }
     return reply.result.payload;
+  }
+
+  async checkSignature(
+    target: EditorTarget,
+    context: EngineSigningContext,
+  ): Promise<Exclude<EngineSignatureStatus, "missing_context">> {
+    const { reply, bytes } = await this.#dispatch(
+      { kind: "check_signature", payload: { context } },
+      this.#target(target),
+    );
+    if (
+      reply.result.kind !== "signature_checked" ||
+      reply.revision !== target.revision ||
+      bytes !== undefined ||
+      reply.result.payload.signature_status === "missing_context"
+    ) {
+      throw new Error(
+        "The bank engine did not check the supplied context for this revision.",
+      );
+    }
+    return reply.result.payload.signature_status;
+  }
+
+  resign(
+    name: string,
+    target: EditorTarget,
+    context: EngineSigningContext,
+  ): Promise<BrowserBankDocument> {
+    return this.#update(
+      name,
+      { kind: "resign", payload: { context } },
+      this.#target(target),
+    );
   }
 
   async loadProfile(
@@ -382,6 +416,7 @@ function projectDocument(
     revision,
     xml: xmlDecoder.decode(bytes),
     sourceEncoding,
+    engineSignatureStatus: snapshot.signature_status,
     dirty: snapshot.dirty,
     dirtySectionCount: snapshot.dirty_section_count,
     signatureStatus: signatureText[snapshot.signature_status],

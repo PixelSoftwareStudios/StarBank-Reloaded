@@ -40,6 +40,7 @@ Depends on: 03.
 
 - [x] Implement signature computation, verification and lossless in-memory re-signing for the intended destination context. Verify independent synthetic digests and native/WASM/CLI agreement. [Adapter parity](verification/ADAPTER_PARITY.md)
 - [x] Wire automatic and explicit re-signing, including create-only signed copies of external banks. [Implementation evidence](verification/IMPLEMENTATION.md)
+- [x] Enable the browser's explicit in-memory Re-sign Bank action with the shared context form, read-only checking, exact revision guards and signature-only Undo/Redo; verify the real-WASM flow in headless Chromium. [Browser signing evidence](verification/IMPLEMENTATION.md#browser-explicit-in-memory-re-signing)
 - [x] Verify the macOS native external-signing picker workflow on synthetic banks. [macOS evidence](verification/MACOS_EXTERNAL_SIGNING.md)
 - [x] Verify the installed Linux x64 and arm64 synthetic external-signing case through real GTK choosers: independently expected 170-byte output, unchanged sources, retained dirty edit/Undo, settings opt-out and post-close file checks. All eleven CI jobs passed at `e739ed0`; intermittent chooser failures remain open below. [Linux evidence](verification/LINUX_EXTERNAL_SIGNING.md)
 - [x] Verify one installed Linux malformed-author rejection and keyboard repair before signed-copy creation, preserving the active edit and source files. All eleven jobs passed at `da404e3`. [Rejection evidence](verification/LINUX_EXTERNAL_SIGNING.md#malformed-context-and-repair)

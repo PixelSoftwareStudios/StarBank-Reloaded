@@ -5,6 +5,8 @@ import {
   type EditorAction,
   type EditorActionResult,
   type EditorTarget,
+  type ManualSigningPrompt,
+  ManualSigningSheet,
   preloadEditorTools,
   preloadSettingsPage,
   type SettingsPlatformInfo,
@@ -94,6 +96,7 @@ export function StarBankWeb() {
     exportTarget?.revision === document?.revision &&
     exportTarget !== undefined;
   const [copyPreview, setCopyPreview] = useState<string>();
+  const [signingPrompt, setSigningPrompt] = useState<ManualSigningPrompt>();
   const [pendingOpen, setPendingOpen] = useState<{
     save: boolean;
     nextName: string;
@@ -409,6 +412,7 @@ export function StarBankWeb() {
     onUndo: navigate("undo"),
     onRedo: navigate("redo"),
     onReset: navigate("reset"),
+    onResign: resignBank,
     onSaveAs: async (target) => {
       activeDocument(target);
       setExportTarget(target);
@@ -466,6 +470,63 @@ export function StarBankWeb() {
 
   function navigate(kind: "undo" | "redo" | "reset"): EditorAction {
     return (target) => apply(target, { kind });
+  }
+
+  function resignBank(target: EditorTarget): Promise<EditorActionResult> {
+    return runBankAction(async () => {
+      const bank = activeDocument(target);
+      if (currentDraft.current) {
+        return {
+          ok: false,
+          message: "Apply or discard your draft before re-signing.",
+        };
+      }
+      return new Promise<EditorActionResult>((resolve) => {
+        const finish = (result: EditorActionResult) => {
+          setSigningPrompt(undefined);
+          resolve(result);
+        };
+        setSigningPrompt({
+          name: bank.name,
+          sourceStatus: bank.engineSignatureStatus,
+          check: async (context) => {
+            activeDocument(target);
+            const status = await bankSession().checkSignature(target, context);
+            activeDocument(target);
+            return status;
+          },
+          apply: async (context) => {
+            const current = activeDocument(target);
+            if (currentDraft.current)
+              throw new Error("Apply or discard your draft before re-signing.");
+            const next = await bankSession().resign(
+              current.name,
+              target,
+              context,
+            );
+            if (currentDocument.current !== current || currentDraft.current) {
+              throw new Error(
+                "The bank changed before re-signing could be displayed.",
+              );
+            }
+            const result = await publish(next);
+            finish({
+              ok: true,
+              message:
+                result.message ??
+                "Re-signed the bank for the supplied context.",
+            });
+          },
+          dismiss: () => finish({ ok: true }),
+          errorMessage: (cause) => {
+            const error = rememberRefresh(cause);
+            return error instanceof Error
+              ? error.message
+              : "The bank could not be re-signed.";
+          },
+        });
+      });
+    });
   }
 
   async function exportOpeningBackup(target: EditorTarget) {
@@ -604,6 +665,7 @@ export function StarBankWeb() {
           close={() => setCopyPreview(undefined)}
         />
       )}
+      {signingPrompt && <ManualSigningSheet {...signingPrompt} />}
     </>
   );
 }

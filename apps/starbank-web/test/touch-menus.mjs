@@ -85,8 +85,13 @@ export async function verifyTouchMenus(browser, url, bankPicker) {
     await menu.waitFor();
     assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
       "Copy bank XML to clipboard",
+      "Re-sign Bank",
     ]);
-    assert(await menu.getByRole("menuitem").isEnabled());
+    for (const name of ["Copy bank XML to clipboard", "Re-sign Bank"]) {
+      assert(
+        await menu.getByRole("menuitem", { name, exact: true }).isEnabled(),
+      );
+    }
     const popup = await menu.boundingBox();
     const anchor = await trigger.boundingBox();
     const editor = await page.locator(".document-editor").boundingBox();

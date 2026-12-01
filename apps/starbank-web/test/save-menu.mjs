@@ -25,7 +25,10 @@ export async function verifySaveMenu(page) {
 
   await trigger.press("ArrowDown");
   await copy.waitFor();
-  assert.equal(await menu.getByRole("menuitem").count(), 1);
+  assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
+    "Copy bank XML to clipboard",
+    "Re-sign Bank",
+  ]);
   const triggerBounds = await trigger.boundingBox();
   const menuBounds = await menu.boundingBox();
   assert(triggerBounds && menuBounds);
@@ -53,6 +56,8 @@ export async function verifySaveMenu(page) {
 
   await trigger.press("ArrowDown");
   await copy.waitFor();
+  await page.keyboard.press("Home");
+  await copy.and(page.locator(":focus")).waitFor();
   await page.keyboard.press("Enter");
   await menu.waitFor({ state: "hidden" });
 }

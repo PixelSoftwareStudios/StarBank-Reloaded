@@ -12,6 +12,7 @@ import {
   simulateUnavailableBank,
   verifyLocalImports,
 } from "./local-bank-library.mjs";
+import { verifyManualResign } from "./manual-resign.mjs";
 import { verifyNumericCaret } from "./numeric-caret.mjs";
 import { verifyOpenReadFailure } from "./open-read-failure.mjs";
 import { verifyAcceptedOpenRecovery } from "./open-recovery.mjs";
@@ -580,6 +581,7 @@ async function verify(name) {
     await verifyDropImport(context, server.url, viewport);
     await verifySnapshotRefresh(browser, server.url, bankPicker, viewport);
     await verifyDiffContext(browser, server.url, bankPicker);
+    await verifyManualResign(browser, server.url, bankPicker);
     await verifyRemovedOccurrenceRevertBrowser(browser, server.url, bankPicker);
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
