@@ -38,6 +38,7 @@ mod create;
 mod guarded_tests;
 mod identity;
 mod publication;
+mod read_directory;
 mod stage_security;
 mod sync;
 
@@ -193,6 +194,23 @@ fn read_snapshot_impl(
 	if guard.is_some_and(|guard| !guard.matches_source(scope.identity, before.identity)) {
 		return Err(StorageError::Conflict);
 	}
+	let bytes = read_file_bytes(&file, &before, max_bytes)?;
+	let reopened = DirectoryScope::open(&path).map_err(|_| StorageError::Conflict)?;
+	let named = reopened
+		.open_file(name)
+		.map_err(|_| StorageError::Conflict)?;
+	if reopened.identity != scope.identity || Observation::read(&named)? != before {
+		return Err(StorageError::Conflict);
+	}
+
+	Ok(file_snapshot(bytes, before, scope.identity, name))
+}
+
+fn read_file_bytes(
+	file: &File,
+	before: &Observation,
+	max_bytes: usize,
+) -> Result<Vec<u8>, StorageError> {
 	let size = usize::try_from(before.len).map_err(|_| StorageError::TooLarge { max_bytes })?;
 	if size > max_bytes {
 		return Err(StorageError::TooLarge { max_bytes });
@@ -207,36 +225,35 @@ fn read_snapshot_impl(
 	let limit = u64::try_from(max_bytes)
 		.unwrap_or(u64::MAX)
 		.saturating_add(1);
-	(&file)
-		.take(limit)
+	file.take(limit)
 		.read_to_end(&mut bytes)
 		.map_err(|error| StorageError::io("read Windows file", error))?;
 	if bytes.len() > max_bytes {
 		return Err(StorageError::TooLarge { max_bytes });
 	}
-	if bytes.len() != size || Observation::read(&file)? != before {
+	if bytes.len() != size || &Observation::read(file)? != before {
 		return Err(StorageError::Conflict);
 	}
+	Ok(bytes)
+}
 
-	let reopened = DirectoryScope::open(&path).map_err(|_| StorageError::Conflict)?;
-	let named = reopened
-		.open_file(name)
-		.map_err(|_| StorageError::Conflict)?;
-	if reopened.identity != scope.identity || Observation::read(&named)? != before {
-		return Err(StorageError::Conflict);
-	}
-
-	Ok(FileSnapshot {
+fn file_snapshot(
+	bytes: Vec<u8>,
+	file: Observation,
+	directory: Identity,
+	name: &OsStr,
+) -> FileSnapshot {
+	FileSnapshot {
 		fingerprint: Fingerprint {
 			windows: ObservedPath {
-				file: before,
-				directory: scope.identity,
+				file,
+				directory,
 				name: name.to_os_string(),
 			},
 			sha256: Sha256::digest(&bytes).into(),
 		},
 		bytes,
-	})
+	}
 }
 
 struct DirectoryScope {

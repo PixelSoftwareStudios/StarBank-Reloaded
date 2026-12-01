@@ -116,6 +116,20 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::stream_qualification::local_ntfs_held_file_stream_inventory)'
+      - name: Qualify guarded Windows adjacent history reads
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $cases = @(
+            'windows::read_directory::tests::local_ntfs_guarded_adjacent_directory_reads',
+            'backup_storage::guarded_tests::guarded_history_storage_rejects_all_trait_writes_without_effects',
+            'guarded_adjacent_history_reads_and_copies_reviewed_bytes_without_changing_live_source'
+          )
+          foreach ($case in $cases) {
+            cargo nextest run --locked -p starbank-fs --run-ignored only --no-tests fail --success-output immediate -E "test(=$case)"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Qualify Windows single-instance launch delivery
         if: runner.os == 'Windows'
         shell: pwsh

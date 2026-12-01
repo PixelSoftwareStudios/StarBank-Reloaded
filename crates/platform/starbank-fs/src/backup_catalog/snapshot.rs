@@ -59,21 +59,41 @@ impl NativeBackupCatalog {
 		}
 		let scope = managed_scope(self.managed_directory.as_ref(), placement)?;
 		let storage = NativeStorage::new(scope);
-		let record = Metadata::read(source, placement, &sidecar_path(backup), &storage)?
-			.ok_or(NativeBackupError::MetadataMismatch)?;
-		let integrity = record.integrity();
-		if record.id().path() != backup
-			|| expected.is_some_and(|expected| expected != &record)
-			|| integrity.byte_length > self.max_bytes
-		{
-			return Err(NativeBackupError::MetadataMismatch);
-		}
-		let selected = storage.read_file(backup, integrity.byte_length)?;
-		if selected.fingerprint().sha256() != &integrity.sha256
-			|| selected.bytes().len() != integrity.byte_length
-		{
-			return Err(NativeBackupError::MetadataMismatch);
-		}
+		let (record, selected) = read_verified_snapshot(
+			source,
+			backup,
+			placement,
+			expected,
+			&storage,
+			self.max_bytes,
+		)?;
 		Ok((record, selected, scope.cloned()))
 	}
+}
+
+/// Shared sidecar, reviewed-record and payload validation for both storage policies.
+pub(super) fn read_verified_snapshot(
+	source: &BankSource,
+	backup: &Path,
+	placement: BackupPlacement<'_>,
+	expected: Option<&BackupRecord>,
+	storage: &NativeStorage<'_>,
+	max_bytes: usize,
+) -> Result<(BackupRecord, FileSnapshot), NativeBackupError> {
+	let record = Metadata::read(source, placement, &sidecar_path(backup), storage)?
+		.ok_or(NativeBackupError::MetadataMismatch)?;
+	let integrity = record.integrity();
+	if record.id().path() != backup
+		|| expected.is_some_and(|expected| expected != &record)
+		|| integrity.byte_length > max_bytes
+	{
+		return Err(NativeBackupError::MetadataMismatch);
+	}
+	let selected = storage.read_file(backup, integrity.byte_length)?;
+	if selected.fingerprint().sha256() != &integrity.sha256
+		|| selected.bytes().len() != integrity.byte_length
+	{
+		return Err(NativeBackupError::MetadataMismatch);
+	}
+	Ok((record, selected))
 }

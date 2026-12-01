@@ -21,6 +21,8 @@ use crate::{
 const MAX_DIRECTORY_ENTRIES: usize = 10_000;
 
 mod error;
+#[cfg(windows)]
+mod guarded_adjacent;
 mod snapshot;
 
 pub use error::NativeBackupError;
@@ -382,8 +384,7 @@ impl NativeBackupCatalog {
 		{
 			return Err(StorageError::Conflict.into());
 		}
-		let mut storage =
-			NativeStorage::new(destination).with_selected(selected_directory.as_ref());
+		let mut storage = NativeStorage::between(destination, selected_directory.as_ref());
 		let effect = self.catalog.restore(
 			&mut storage,
 			&id,

@@ -13,11 +13,20 @@ use crate::{
 
 #[derive(Clone, Copy)]
 pub(super) struct NativeStorage<'a> {
-	destination: Option<&'a BackupDirectory>,
-	selected: Option<&'a BackupDirectory>,
+	access: Access<'a>,
 	read_limit: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Access<'a> {
+	Native {
+		destination: Option<&'a BackupDirectory>,
+		selected: Option<&'a BackupDirectory>,
+	},
 	#[cfg(windows)]
-	guarded_source: Option<GuardedSource<'a>>,
+	GuardedCreate(GuardedSource<'a>),
+	#[cfg(windows)]
+	GuardedRead(GuardedSource<'a>),
 }
 
 #[cfg(windows)]
@@ -29,12 +38,19 @@ struct GuardedSource<'a> {
 
 impl<'a> NativeStorage<'a> {
 	pub(super) fn new(destination: Option<&'a BackupDirectory>) -> Self {
+		Self::between(destination, None)
+	}
+
+	pub(super) fn between(
+		destination: Option<&'a BackupDirectory>,
+		selected: Option<&'a BackupDirectory>,
+	) -> Self {
 		Self {
-			destination,
-			selected: None,
+			access: Access::Native {
+				destination,
+				selected,
+			},
 			read_limit: usize::MAX,
-			#[cfg(windows)]
-			guarded_source: None,
 		}
 	}
 
@@ -44,14 +60,20 @@ impl<'a> NativeStorage<'a> {
 		guard: &'a crate::WindowsSourceReadGuard,
 	) -> Self {
 		Self {
-			guarded_source: Some(GuardedSource { path, guard }),
-			..Self::new(None)
+			access: Access::GuardedCreate(GuardedSource { path, guard }),
+			read_limit: usize::MAX,
 		}
 	}
 
-	pub(super) fn with_selected(mut self, source: Option<&'a BackupDirectory>) -> Self {
-		self.selected = source;
-		self
+	#[cfg(windows)]
+	pub(super) fn read_guarded_adjacent(
+		path: &'a Path,
+		guard: &'a crate::WindowsSourceReadGuard,
+	) -> Self {
+		Self {
+			access: Access::GuardedRead(GuardedSource { path, guard }),
+			read_limit: usize::MAX,
+		}
 	}
 
 	pub(super) fn with_read_limit(mut self, limit: usize) -> Self {
@@ -64,21 +86,32 @@ impl<'a> NativeStorage<'a> {
 		path: &Path,
 		max_bytes: usize,
 	) -> Result<FileSnapshot, StorageError> {
-		#[cfg(windows)]
-		if let Some(source) = self.guarded_source {
-			if path != source.path {
-				return Err(StorageError::Conflict);
+		match self.access {
+			#[cfg(windows)]
+			Access::GuardedCreate(source) => {
+				if path != source.path {
+					return Err(StorageError::Conflict);
+				}
+				source.guard.require_source_path(path)?;
+				crate::windows::read_guarded_snapshot(path, max_bytes, source.guard)
 			}
-			source.guard.require_source_path(path)?;
-			return crate::windows::read_guarded_snapshot(path, max_bytes, source.guard);
-		}
-		match [self.selected, self.destination]
-			.into_iter()
-			.flatten()
-			.find(|directory| path.parent() == Some(directory.path()))
-		{
-			Some(directory) => directory.read(path, max_bytes),
-			None => read_snapshot(path, max_bytes),
+			#[cfg(windows)]
+			Access::GuardedRead(source) => source
+				.guard
+				.read_adjacent_snapshot(source.path, path, max_bytes),
+			Access::Native {
+				destination,
+				selected,
+			} => {
+				match [selected, destination]
+					.into_iter()
+					.flatten()
+					.find(|directory| path.parent() == Some(directory.path()))
+				{
+					Some(directory) => directory.read(path, max_bytes),
+					None => read_snapshot(path, max_bytes),
+				}
+			}
 		}
 	}
 
@@ -89,19 +122,24 @@ impl<'a> NativeStorage<'a> {
 		intent: CommitIntent<'_>,
 		max_bytes: usize,
 	) -> CommitOutcome {
-		#[cfg(windows)]
-		if let Some(source) = self.guarded_source {
-			if path.parent() != source.path.parent() || !matches!(intent, CommitIntent::CreateNew) {
-				return CommitOutcome::RejectedUnchanged(StorageError::Conflict);
+		match self.access {
+			#[cfg(windows)]
+			Access::GuardedRead(_) => CommitOutcome::RejectedUnchanged(StorageError::Conflict),
+			#[cfg(windows)]
+			Access::GuardedCreate(source) => {
+				if path.parent() != source.path.parent()
+					|| !matches!(intent, CommitIntent::CreateNew)
+				{
+					return CommitOutcome::RejectedUnchanged(StorageError::Conflict);
+				}
+				crate::windows::commit_guarded_adjacent(path, bytes, max_bytes, source.guard)
 			}
-			return crate::windows::commit_guarded_adjacent(path, bytes, max_bytes, source.guard);
-		}
-		match self
-			.destination
-			.filter(|directory| path.parent() == Some(directory.path()))
-		{
-			Some(directory) => directory.commit(path, bytes, intent, max_bytes),
-			None => commit(path, bytes, intent, max_bytes),
+			Access::Native { destination, .. } => {
+				match destination.filter(|directory| path.parent() == Some(directory.path())) {
+					Some(directory) => directory.commit(path, bytes, intent, max_bytes),
+					None => commit(path, bytes, intent, max_bytes),
+				}
+			}
 		}
 	}
 }
@@ -155,6 +193,10 @@ impl BackupStorage for NativeStorage<'_> {
 		&mut self,
 		record: &BackupRecord,
 	) -> Result<(), RecordFailure<Self::Error, Self::Issue>> {
+		#[cfg(windows)]
+		if matches!(self.access, Access::GuardedRead(_)) {
+			return Err(RecordFailure::Rejected(StorageError::Conflict));
+		}
 		let metadata = Metadata::from_record(record).map_err(RecordFailure::Rejected)?;
 		let bytes = serde_json::to_vec(&metadata).map_err(|error| {
 			RecordFailure::Rejected(StorageError::Io {
@@ -173,3 +215,6 @@ impl BackupStorage for NativeStorage<'_> {
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;
+
+#[cfg(all(test, windows))]
+mod guarded_tests;

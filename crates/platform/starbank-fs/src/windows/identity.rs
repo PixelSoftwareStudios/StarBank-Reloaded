@@ -4,9 +4,12 @@ use std::{
 	path::{Component, Path, PathBuf},
 };
 
-use crate::StorageError;
+use crate::{FileSnapshot, Fingerprint, StorageError};
 
-use super::{DirectoryScope, Identity, Observation, absolute_path, terminal_name};
+use super::{
+	DirectoryScope, Identity, Observation, absolute_path, file_snapshot, read_directory,
+	read_file_bytes, terminal_name,
+};
 
 /// An observed Windows volume and file identifier for an ordinary local file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +68,24 @@ impl WindowsSourceReadGuard {
 		})
 	}
 
+	/// Admits a source only if its held file observation and parent still match the
+	/// previously trusted snapshot.
+	///
+	/// Compares the retained file ID, size, attributes, change stamps, directory ID, and
+	/// exact final path component. This metadata check does not read or rehash source bytes.
+	/// # Errors
+	/// Rejects a changed observation or any path or open failure rejected by [`Self::open`].
+	pub fn open_expected(path: &Path, expected: &Fingerprint) -> Result<Self, StorageError> {
+		let guard = Self::open(path)?;
+		if expected.windows.directory != guard._scope.identity
+			|| expected.windows.name != terminal_name(path)?
+			|| expected.windows.file != Observation::read(&guard._file)?
+		{
+			return Err(StorageError::Conflict);
+		}
+		Ok(guard)
+	}
+
 	/// Returns the identity observed through the retained source handle.
 	#[must_use]
 	pub fn identity(&self) -> WindowsFileIdentity {
@@ -117,6 +138,43 @@ impl WindowsSourceReadGuard {
 			return Err(StorageError::Conflict);
 		}
 		Ok(())
+	}
+
+	pub(crate) fn adjacent_entries(
+		&self,
+		source: &Path,
+	) -> Result<impl Iterator<Item = Result<PathBuf, StorageError>> + '_, StorageError> {
+		self.require_source_path(source)?;
+		let parent = self.path.parent().ok_or(StorageError::Conflict)?;
+		read_directory::entries(&self._scope, parent)
+	}
+
+	pub(crate) fn read_adjacent_snapshot(
+		&self,
+		source: &Path,
+		sibling: &Path,
+		max_bytes: usize,
+	) -> Result<FileSnapshot, StorageError> {
+		self.require_source_path(source)?;
+		let name = terminal_name(sibling)?;
+		let sibling = absolute_path(sibling)?;
+		if sibling.parent() != self.path.parent() || sibling == self.path {
+			return Err(StorageError::Conflict);
+		}
+		let file = self._scope.open_file(name)?;
+		let before = Observation::read(&file)?;
+		if before.identity == self.identity.0 {
+			return Err(StorageError::Conflict);
+		}
+		let bytes = read_file_bytes(&file, &before, max_bytes)?;
+		let named = self
+			._scope
+			.open_file(name)
+			.map_err(|_| StorageError::Conflict)?;
+		if Observation::read(&named)? != before {
+			return Err(StorageError::Conflict);
+		}
+		Ok(file_snapshot(bytes, before, self._scope.identity, name))
 	}
 
 	pub(super) fn matches_source(&self, directory: Identity, file: Identity) -> bool {
