@@ -56,6 +56,24 @@ counterexample() {
     printf 'Expected counterexample found for %s (%s)\n' "$fault" "$invariant"
 }
 
+kernel_return_gap_witness() {
+    witness=KernelReturnGapCrash
+    invariant=KernelReturnGapCrashNotReached
+    cp "$model.cfg" "$witness.cfg"
+    printf '\nINVARIANT %s\n' "$invariant" >> "$witness.cfg"
+    if ! grep -Fxq 'CONSTANT Fault = "None"' "$witness.cfg"; then
+        printf 'Kernel-return reachability witness requires Fault=None.\n' >&2
+        exit 1
+    fi
+    status=0
+    check "$witness" || status=$?
+    if [ "$status" -ne 12 ] || ! grep -Fq "Invariant $invariant is violated." "$witness.log"; then
+        cat "$witness.log" >&2
+        exit 1
+    fi
+    printf 'Expected Fault=None witness found for kernel release, external race and unconfirmed crash (%s)\n' "$invariant"
+}
+
 case "$model" in
     SaveBackup)
         counterexample SkipBackup ProtectedExchangeHasRecordedBackup
@@ -65,6 +83,7 @@ case "$model" in
         counterexample SkipEvidence TxBoundaryRequiresRecordedEvidence
         counterexample IgnorePostCommitMismatch VerifiedRequiresCandidateObservation
         counterexample RollbackAfterCall NoRollbackAfterCommitCall
+        kernel_return_gap_witness
         ;;
 esac
 counterexample BlindRetry RetryRequiresReopen

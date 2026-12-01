@@ -6,7 +6,7 @@ Modes == {"SaveProtected", "SaveWithoutBackup", "Restore"}
 Versions == {"Original", "Candidate", "External"}
 Evidence == {"None", "OpeningVerified", "PairVerified", "Recorded"}
 Phases == {"Preparing", "Check", "BackupBytes", "PlanReady", "TxPrepared",
-           "CommitCall", "Published", "StorageVerified", "Done"}
+           "CommitCall", "KernelReleased", "Published", "StorageVerified", "Done"}
 Outcomes == {"Pending", "RejectedUnchanged", "Canceled", "BackupRejected",
              "BackupUncertain", "MetadataRejected", "MetadataUncertain",
              "EvidenceFailed", "CommitUncertain", "CommittedVerified", "ProcessCrashed"}
@@ -98,18 +98,24 @@ EnterCommitCall ==
     /\ s.phase = "TxPrepared"
     /\ s' = [s EXCEPT !.phase = "CommitCall", !.entered = TRUE]
 
-CommitConfirmed ==
+(* Kernel publication/release may precede the caller's observation of return. *)
+KernelPublishAndRelease ==
     /\ s.phase = "CommitCall"
-    /\ s' = [s EXCEPT !.phase = "Published", !.live = "Candidate",
-                      !.published = TRUE, !.confirmed = TRUE]
+    /\ s' = [s EXCEPT !.phase = "KernelReleased", !.live = "Candidate",
+                      !.published = TRUE]
+
+(* Confirmation cannot overwrite an external version admitted after kernel release. *)
+CommitConfirmed ==
+    /\ s.phase = "KernelReleased"
+    /\ s' = [s EXCEPT !.phase = "Published", !.confirmed = TRUE]
 
 (* The native call's reported failure does not prove whether it published. *)
 CommitResultUnknown ==
-    /\ s.phase = "CommitCall"
-    /\ \E applied \in BOOLEAN:
+    /\ s.phase \in {"CommitCall", "KernelReleased"}
+    /\ \E applied \in IF s.published THEN {TRUE} ELSE BOOLEAN:
            s' = [s EXCEPT !.phase = "Done", !.outcome = "CommitUncertain",
                          !.published = applied, !.trusted = FALSE,
-                         !.live = IF applied THEN "Candidate" ELSE s.live]
+                         !.live = IF applied /\ ~s.published THEN "Candidate" ELSE s.live]
 
 PostCommitUncertain ==
     /\ s.phase = "Published"
@@ -123,7 +129,7 @@ VerifyStorage ==
 
 LateRollbackFault ==
     /\ Fault = "RollbackAfterCall"
-    /\ s.phase = "Published"
+    /\ s.phase \in {"KernelReleased", "Published"}
     /\ s' = [s EXCEPT !.phase = "Done", !.live = "Original",
                       !.outcome = "RejectedUnchanged", !.rolledBack = TRUE]
 
@@ -142,12 +148,13 @@ Crash ==
                          !.published = applied,
                          !.live = IF applied /\ ~s.published THEN "Candidate" ELSE s.live]
 
-(* TxPrepared includes the accepted transacted fingerprint and excludes outside data writes. *)
+(* Exclusion ends at modeled kernel release, not at caller-observed return. *)
 ExternalRace ==
     /\ s.phase \notin {"TxPrepared", "CommitCall", "Done"}
     /\ s.race = "None"
     /\ s' = [s EXCEPT !.live = "External",
-                      !.race = CASE s.phase = "Published" -> "BeforeReadback"
+                      !.race = CASE s.phase = "KernelReleased" -> "BeforeCommitReturn"
+                                 [] s.phase = "Published" -> "BeforeReadback"
                                  [] s.phase = "StorageVerified" -> "AfterReadback"
                                  [] OTHER -> "BeforeTxCheck"]
 
@@ -167,7 +174,8 @@ Advance ==
     \/ Approve \/ CapturePolicyBackup \/ RecordPolicyBackup \/ PlanWithoutPolicyBackup
     \/ PolicyBackupFailure \/ PersistEvidence \/ EvidenceFailure \/ PrepareTransaction
     \/ KnownPrecommitReject \/ CancelBeforeTransaction \/ VerifiedRollback \/ UnverifiedRollback
-    \/ EnterCommitCall \/ CommitConfirmed \/ CommitResultUnknown \/ PostCommitUncertain
+    \/ EnterCommitCall \/ KernelPublishAndRelease \/ CommitConfirmed
+    \/ CommitResultUnknown \/ PostCommitUncertain
     \/ VerifyStorage \/ LateRollbackFault \/ HostFinish \/ Crash
 
 Next ==
@@ -188,7 +196,7 @@ TypeOK ==
     /\ s.published \in BOOLEAN
     /\ s.confirmed \in BOOLEAN
     /\ s.rolledBack \in BOOLEAN
-    /\ s.race \in {"None", "BeforeTxCheck", "BeforeReadback", "AfterReadback"}
+    /\ s.race \in {"None", "BeforeTxCheck", "BeforeCommitReturn", "BeforeReadback", "AfterReadback"}
     /\ s.observed \in Versions \cup {"Unknown"}
     /\ s.outcome \in Outcomes
     /\ s.editor \in {"Unchanged", "Acknowledged", "NeedsReopen", "Lost"}
@@ -230,7 +238,7 @@ UncertainRetainsEvidenceAndRequiresReopen ==
 RetryRequiresReopen == s.retry # "Admitted"
 
 LaterExternalVersionSurvives ==
-    s.race \in {"BeforeReadback", "AfterReadback"} => s.live = "External"
+    s.race \in {"BeforeCommitReturn", "BeforeReadback", "AfterReadback"} => s.live = "External"
 
 CrashMatchesCut ==
     s.outcome = "ProcessCrashed" =>
@@ -239,9 +247,17 @@ CrashMatchesCut ==
         /\ CASE s.crashAt = "TxPrepared" -> ~s.published /\ s.live = "Original"
               [] s.crashAt = "CommitCall" ->
                      s.entered /\ s.live = IF s.published THEN "Candidate" ELSE "Original"
+              [] s.crashAt = "KernelReleased" ->
+                     s.published /\ ~s.confirmed /\ s.live \in {"Candidate", "External"}
               [] s.crashAt \in {"Published", "StorageVerified"} ->
                      s.published /\ s.confirmed /\ s.live \in {"Candidate", "External"}
               [] OTHER -> ~s.published
+
+(* Only the expected-counterexample configuration checks this negated reachability witness. *)
+KernelReturnGapCrashNotReached ==
+    ~(s.outcome = "ProcessCrashed" /\ s.crashAt = "KernelReleased"
+      /\ s.race = "BeforeCommitReturn" /\ s.live = "External"
+      /\ s.published /\ ~s.confirmed)
 
 LiveChangesOnlyOnCommitOrExternalRace ==
     [][s.live = s'.live \/ (~s.published /\ s'.published) \/ s.race # s'.race]_s

@@ -10,7 +10,7 @@ Use the TLA+ Tools v1.7.4 release jar and Java 21. The script checks the jar SHA
 sh crates/platform/starbank-fs/verification/save-backup-model/run.sh /path/to/tla2tools.jar
 ```
 
-The normal model must exit successfully. Each negative control must reach the specific invariant violation expected by the runner. The fault switches apply only to the model.
+The normal model must exit successfully. Each negative control must reach the specific invariant violation expected by the runner. The fault switches apply only to the model. The TxF selector also runs one expected reachability witness with `Fault = "None"`; it must violate only its named negated reachability assertion.
 
 ## Source boundaries
 
@@ -57,17 +57,17 @@ sh crates/platform/starbank-fs/verification/save-backup-model/run.sh /path/to/tl
 | `CapturePolicyBackup`, `RecordPolicyBackup` | Model the payload and sidecar required by `BackupCatalog::overwrite` or `restore`. A restore must confirm the selected backup. `NativeBackupEffect` separates any verified policy backup ID from the live commit outcome. [Backup policy](../../../../domain/starbank-backup/src/operations.rs) · [Native effect](../../src/backup_catalog.rs) |
 | `PersistEvidence` | Independently verify private opening and prepared copies, then persist the attempt record before any transacted mutation. This also applies when the backup policy is off or was satisfied by a prior save. The copies belong to the planned protocol and are separate from user-visible backup history. |
 | `PrepareTransaction`, `EnterCommitCall` | A live opening match abstracts checking the expected parent, file identity, security observation and digest inside the transaction. The transaction prepares the candidate without publishing it. An explicit abort plus fresh opening verification before the call maps to `RejectedUnchanged`; cancellation can also complete before the call. No cancellation, automatic rollback or retry can complete after entering the commit call. [Qualified opening check](../../src/windows/transaction_qualification.rs) |
-| `CommitConfirmed`, `CommitResultUnknown` | Keep actual modeled publication separate from confirmation. A call whose effect is unknown terminates as `CommitUncertain`, even if an external observer might later establish its outcome. A confirmed result enters a separate readback phase. |
+| `KernelPublishAndRelease`, `CommitConfirmed`, `CommitResultUnknown` | Kernel publication/release enters `KernelReleased` while caller confirmation remains false. An outside writer may win before the caller observes return. Confirmation changes only the phase/confirmation flag and cannot overwrite that external version. An unknown result keeps already published data and terminates as `CommitUncertain`, even if an external observer might later establish its outcome. A confirmed result enters a separate readback phase. |
 | `ExternalRace`, `VerifyStorage`, `PostCommitUncertain` | A later external writer may win before strict readback. Success requires confirmation and a readback of the candidate with its required identity, bytes and metadata. A mismatch leaves the external version and recorded evidence available. A later write after verified readback does not change what that readback established. The verified receipt has no displaced-file path. Today `CommitIssue` exposes one recorded location, so representing the evidence pair requires production receipt work. [Postcommit feasibility](../WINDOWS_TRANSACTION_FEASIBILITY.md#separate-postcommit-verification-candidate) · [Outcome types](../../src/contract.rs) |
-| `Crash`, `HostFinish`, `RetryBeforeReopen` | Process death loses editor acknowledgement. The pre-call cut and confirmed post-call cuts describe separate observations. A death during the commit call allows either live version and remains unqualified. Successful editor acknowledgement requires verified storage, and unfinished acknowledgement or uncertain storage requires a trusted reopen before another attempt. [Process-cut scope](../WINDOWS_TRANSACTION_FEASIBILITY.md#owned-writer-process-interruption-plan) |
+| `Crash`, `HostFinish`, `RetryBeforeReopen` | Process death loses editor acknowledgement. Before modeled kernel release, an in-call crash allows the opening or candidate version. After release but before caller return, it can retain an external winner with publication true and confirmation false. These conservative in-call states remain separate from the qualified native pre-call and confirmed post-call cuts. Successful editor acknowledgement requires verified storage, and unfinished acknowledgement or uncertain storage requires a trusted reopen before another attempt. [Process-cut scope](../WINDOWS_TRANSACTION_FEASIBILITY.md#owned-writer-process-interruption-plan) |
 
-The model assumes reliable bounded identity, byte and required metadata observations, that the transaction excludes outside data writers from the successful inside check through commit return, and that the verified attempt record and copies survive the modeled process death. It allows one competing writer and one crash. It abstracts recovery cleanup, later attempts, ACL/stream races, physical power loss, storage cache behavior and transitional Windows support for TxF. The model neither implements a production writer nor proves its persistence, exclusion or device premises.
+The model assumes reliable bounded identity, byte and required metadata observations, that the transaction excludes outside data writers from the successful inside check until modeled kernel release, and that the verified attempt record and copies survive the modeled process death. It allows one competing writer and one crash. It abstracts recovery cleanup, later attempts, ACL/stream races, physical power loss, storage cache behavior and transitional Windows support for TxF. The model neither implements a production writer nor proves its persistence, exclusion or device premises.
 
-Restore selection validation is an input premise: `Approve` marks restore approval as checked, so the selection invariant checks ordering after that assumed approval rather than detecting an invalid or stale selected backup. The exclusion premise also leaves out an external writer admitted after kernel publication but before the commit call returns; a real interruption during that interval must not infer that only the opening or prepared version can exist. Termination uses weak fairness over progress actions that include cancellation and process death. It does not prove normal kernel calls finish or that completion occurs without those terminal actions.
+Restore selection validation is an input premise: `Approve` marks restore approval as checked, so the selection invariant checks ordering after that assumed approval rather than detecting an invalid or stale selected backup. `KernelReleased` conservatively admits an outside writer before caller-observed return; no program-side gate is claimed to measure that exact native interval. The existing native external-data case runs after observed successful commit and before strict verification, not inside the syscall. Termination uses weak fairness over `Advance`, now including `KernelPublishAndRelease` as well as cancellation and process death. It does not prove normal kernel calls finish or that completion occurs without those terminal actions.
 
-### Observed model check
+### Historical observed model check
 
-On macOS 14.7.2 arm64 with Temurin Java 21.0.8, the checksum-verified TLA+ Tools 1.7.4 jar ran TLC 2.19 (revision `5a47802`) against `846edd04486e3a6d74d3c7bf9f80a0a425cc4e09` plus this model directory. Both normal configurations finished their temporal checks, emptied the queue and exited zero.
+On macOS 14.7.2 arm64 with Temurin Java 21.0.8, the checksum-verified TLA+ Tools 1.7.4 jar ran TLC 2.19 (revision `5a47802`) against `846edd04486e3a6d74d3c7bf9f80a0a425cc4e09` plus the then-working model sources later committed in `d01ee5f`. Both normal configurations finished their temporal checks, emptied the queue and exited zero.
 
 | Model | Generated states | Distinct states | Depth |
 | --- | ---: | ---: | ---: |
@@ -94,3 +94,37 @@ Checked source SHA-256 values:
 | `run.sh` | `ecead4a8341dbb014c2f4b90dd03f62999766c13f72b26614bd52bcafd46be0d` |
 
 The completed model check establishes the stated bounded invariants. Native during-call process death, device durability and the production receipt and backup protocol still require separate qualification.
+
+### Kernel-release window correction — executed 2026-12-01
+
+On macOS 14.7.2 (23H311) arm64 with Temurin 21.0.8+9, the existing SHA-256-verified TLA+ Tools 1.7.4 jar ran TLC 2.19 (revision `5a47802`) with the corrected TxF model and the unchanged APFS model. Both `run.sh ... txf` and `run.sh ... apfs` exited zero after their normal and expected-negative checks. Both normal runs completed their temporal checks with an empty queue:
+
+| Model | Generated states | Distinct states | Depth |
+| --- | ---: | ---: | ---: |
+| APFS default, unchanged | 568 | 298 | 11 |
+| TxF with unconfirmed kernel release | 1,077 | 559 | 16 |
+
+All three APFS fault controls and all four TxF fault controls again exited 12 for their expected invariant. The corrected TxF traces ended as follows:
+
+| Fault | Expected invariant | Last transition |
+| --- | --- | --- |
+| `SkipEvidence` | `TxBoundaryRequiresRecordedEvidence` | `PrepareTransaction` without recorded evidence |
+| `IgnorePostCommitMismatch` | `VerifiedRequiresCandidateObservation` | `VerifyStorage` accepted an external version |
+| `RollbackAfterCall` | `NoRollbackAfterCommitCall` | `LateRollbackFault` from `KernelReleased` |
+| `BlindRetry` | `RetryRequiresReopen` | `RetryBeforeReopen` admitted an uncertain attempt |
+
+The additional `KernelReturnGapCrash` configuration kept `Fault = "None"` and appended only `KernelReturnGapCrashNotReached`. It exited 12 for that named assertion, with no other invariant violation. Its final three actual transitions were `KernelPublishAndRelease` → `ExternalRace` → `Crash`. The final state retained `live = "External"`, `published = TRUE`, `confirmed = FALSE`, `crashAt = "KernelReleased"`, recorded evidence and `trusted = FALSE`. TLC reached the witness at depth 11 after 671 generated/371 distinct states; this expected early stop is not a complete state-space count. It proves that the formerly excluded symbolic window is explored, not that native inside-syscall timing was measured.
+
+The first sandboxed attempt stopped before state exploration because Java could not bind TLC's ephemeral RMI fingerprint listener. The same checked sources completed under the authorized local-runtime execution. The downloaded jar, failed/complete runs and logs stayed in task-owned temporary storage and were removed after recording this evidence; no binary is vendored.
+
+Checked source SHA-256 values for this execution:
+
+| File | SHA-256 |
+| --- | --- |
+| `SaveBackup.tla` | `abb8277cee0c1bfa3b15d2aabfc223beb153dd5b75267e559969a293a8cfadda` |
+| `SaveBackup.cfg` | `61e6e80707a0172c69bd4b6d671937f40382c8a7531d35026e9982b7546ad076` |
+| `SaveBackupTxF.tla` | `d1aed7b1783e947c0819f381aba93b61e22ce2fd6e80ae04832c2f05c7baadf8` |
+| `SaveBackupTxF.cfg` | `58dc54784e28d3186d9d7ca50570ed9ce6ebf6dcfbad0d655284502c7c921059` |
+| `run.sh` | `6dfad679cb1d9a28cbe8bc9efcebbe13e5b0bac50ed61c8900ea25b356083598` |
+
+The evidence-persistence and restore-approval premises remain explicit. Production outcome/evidence-pair handling, actual interruption during native commit and device durability remain unqualified.
