@@ -18,6 +18,7 @@ use crate::{
 };
 
 mod descriptor;
+mod pin;
 mod tests;
 
 const NONCE_LENGTH: usize = 16;

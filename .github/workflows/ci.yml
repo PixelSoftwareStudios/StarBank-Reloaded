@@ -586,6 +586,20 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::metadata::prewrite::local_ntfs_transactional_prewrite_metadata_observes_profile_before_mutation)'
+      - name: Qualify ordinary access exclusion for pinned Windows recovery evidence
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::recovery_scope::evidence::pin::tests::local_ntfs_recovery_pins_exclude_ordinary_write_and_delete_access)'
+      - name: Qualify Windows recovery pin partial-acquisition cleanup
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::recovery_scope::evidence::pin::tests::local_ntfs_recovery_pin_failure_releases_earlier_handles)'
 
   wasm:
     name: Pure Rust on wasm32
