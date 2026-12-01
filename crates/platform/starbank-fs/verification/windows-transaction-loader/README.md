@@ -18,4 +18,16 @@ Use `python3 -B crates/platform/starbank-fs/verification/windows-transaction-loa
 
 Independent Rust ABI/lifetime and verifier/workflow reviews passed. The gateway owns each file inside scoped read access, so forgetting the borrowed reader cannot leak that file past the observation call. Deliberately forgetting a transaction remains a resource leak, not an export-pointer escape guarantee. The fixture closes its file before explicit rollback and preserves the observation result until rollback and fresh readback succeed.
 
-Local Rust 1.100.0 locked/offline Windows all-target/all-feature check and strict Clippy, warnings-denied rustdoc, workspace formatting and the 421-file source gate passed with the integration target compiled. Seven synthetic Python receipt tests passed, as did workflow/documentation checks and eleven macOS filesystem tests (two internal workers ignored). No native Windows loader call or PE inspection ran locally. CI selects the existing Visual Studio installation's default x64 toolset and records DUMPBIN's actual version/hash; it installs no additional toolchain. The five-minute proof step is independent of earlier native failures. Native execution remains pending.
+Local Rust 1.100.0 locked/offline Windows all-target/all-feature check and strict Clippy, warnings-denied rustdoc, workspace formatting and the 421-file source gate passed with the integration target compiled. Seven synthetic Python receipt tests passed, as did workflow/documentation checks and eleven macOS filesystem tests (two internal workers ignored). No native Windows loader call or PE inspection ran locally. CI selects the existing Visual Studio installation's default x64 toolset and records DUMPBIN's actual version and hash. The proof step has a five-minute limit and runs independently of earlier native failures.
+
+## Hosted Windows result
+
+At `fa901f1`, the Windows 2025 x64 loader step passed with MSVC toolset `14.52.37025` and DUMPBIN `14.52.37029.0`. The inspected integration executable had the expected system loader imports and no normal or delay TxF imports. The separate unit-test executable contained the static KtmW32 import and all four TxF symbols. The same inspected integration executable passed all three ordinary resolver tests and the one exact ignored NTFS case. Under the runner's caller token, the native fixture confirmed rollback, matched the original bytes and fingerprint on fresh readback, and committed a separate empty transaction. [Passing loader step](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46744569478/job/142990600278#step:59:1)
+
+| Inspected file | SHA-256 |
+| --- | --- |
+| DUMPBIN | `34f2e3490499f92ac68870f198464bc0dcd662dca095bc2c41f035b96da6d134` |
+| Integration executable | `bf6e1d8523a5361cac4fc190240dae0e40ce8350cc74cee6841032ed759709e1` |
+| Static unit-test executable | `2650fc959dac538a945dadaa6969f4c66bba944d62f8bab9be3aeb3360e6b60b` |
+
+The earlier writer-only EA diagnostic failed in the same job. Loader absence was exercised through injected resolver failures. A host without the system exports and the import tables of shipping executables remain unqualified. Windows replacement stays disabled. [Writer-only EA diagnostic](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46744569478/job/142990600278#step:53:1)
