@@ -25,6 +25,8 @@ use super::{EaSnapshot, SetReport, marked_snapshot, read};
 mod actor;
 #[path = "preopened_actor/postlock.rs"]
 mod postlock;
+#[path = "preopened_actor/prewrite_bridge.rs"]
+mod prewrite_bridge;
 
 #[test]
 #[ignore = "native NTFS diagnostic; an active EA write deliberately fails strict qualification"]

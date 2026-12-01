@@ -593,6 +593,13 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::metadata::prewrite::local_ntfs_transactional_prewrite_ea_query_reports_typed_unsupported_without_mutation)'
+      - name: Qualify prewrite Windows EA bridge freshness and actor exclusion
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::metadata::ea::preopened_actor::prewrite_bridge::local_ntfs_transactional_prewrite_bridge_eas_are_fresh_and_actor_excluded)'
       - name: Qualify ordinary access exclusion for pinned Windows recovery evidence
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 3

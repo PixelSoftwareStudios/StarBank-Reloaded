@@ -293,10 +293,11 @@ impl MetadataSnapshot {
 				streams::read_with_binary_marker(file, binary),
 			)?,
 		};
-		assert_eq!(
-			observed("basic metadata recheck", BasicSnapshot::read(file))?,
-			snapshot.basic
-		);
+		if observed("basic metadata recheck", BasicSnapshot::read(file))? != snapshot.basic {
+			return Err(io::Error::other(
+				"rich fixture basic metadata changed during observation",
+			));
+		}
 		Ok(snapshot)
 	}
 }
