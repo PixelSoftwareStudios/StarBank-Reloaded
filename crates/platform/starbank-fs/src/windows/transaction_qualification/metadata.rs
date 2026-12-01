@@ -145,7 +145,40 @@ pub(super) struct MetadataSnapshot {
 	streams: streams::StreamSnapshot,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct BasicMarker {
+	pub(super) created: i64,
+	pub(super) attributes: u32,
+}
+
 impl MetadataSnapshot {
+	pub(super) fn basic_marker(&self) -> BasicMarker {
+		BasicMarker {
+			created: self.basic.created,
+			attributes: self.basic.attributes,
+		}
+	}
+
+	/// Compare only the supported invariant metadata; write/change times vary by operation.
+	pub(super) fn require_preserved(
+		&self,
+		current: &Self,
+		expected: BasicMarker,
+	) -> io::Result<()> {
+		if current.ea != self.ea
+			|| current.security != self.security
+			|| current.streams != self.streams
+			|| current.basic.created != expected.created
+			|| current.basic.attributes & !FILE_ATTRIBUTE_ARCHIVE
+				!= expected.attributes & !FILE_ATTRIBUTE_ARCHIVE
+		{
+			return Err(io::Error::other(
+				"supported fixture metadata was not preserved",
+			));
+		}
+		Ok(())
+	}
+
 	pub(super) fn read(file: &File) -> io::Result<Self> {
 		let basic = BasicSnapshot::read(file)?;
 		let snapshot = Self {
@@ -223,10 +256,9 @@ fn qualify_commit(fixture: &Fixture) -> Result<(), Box<dyn Error>> {
 	assert_eq!(current.bytes(), AFTER);
 	assert_same_object(&fixture.opening, &current);
 	let metadata = MetadataSnapshot::read(&strict)?;
-	assert_eq!(metadata.ea, fixture.metadata.ea);
-	assert_eq!(metadata.security, fixture.metadata.security);
-	assert_eq!(metadata.streams, fixture.metadata.streams);
-	assert_eq!(metadata.basic.created, fixture.metadata.basic.created);
+	fixture
+		.metadata
+		.require_preserved(&metadata, fixture.metadata.basic_marker())?;
 	assert_eq!(
 		metadata.basic.attributes & !FILE_ATTRIBUTE_ARCHIVE,
 		SEEDED_ATTRIBUTES
