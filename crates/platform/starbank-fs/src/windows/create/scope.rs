@@ -23,7 +23,8 @@ use windows_sys::Win32::{
 };
 
 const FS_NAME_UNITS: u32 = 32;
-const WRITABLE_PARENT_ACCESS: u32 = FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
+pub(in crate::windows) const WRITABLE_PARENT_ACCESS: u32 =
+	FILE_GENERIC_WRITE | FILE_READ_ATTRIBUTES | FILE_TRAVERSE;
 const DIRECTORY_FLAGS: u32 = FILE_FLAG_BACKUP_SEMANTICS | NO_REPARSE_OR_RECALL;
 const DIRECTORY_SHARING: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;
 
@@ -177,7 +178,7 @@ fn open_writable_parent(
 	})
 }
 
-fn require_ntfs(directory: &File) -> Result<(), StorageError> {
+pub(in crate::windows) fn require_ntfs(directory: &File) -> Result<(), StorageError> {
 	let mut name = [0; FS_NAME_UNITS as usize];
 	// SAFETY: held directory handle and correctly sized writable filesystem-name buffer.
 	let result = unsafe {
@@ -210,7 +211,7 @@ fn require_ntfs(directory: &File) -> Result<(), StorageError> {
 	Ok(())
 }
 
-fn require_case_insensitive(directory: &File) -> Result<(), StorageError> {
+pub(in crate::windows) fn require_case_insensitive(directory: &File) -> Result<(), StorageError> {
 	// SAFETY: SDK structure exactly matches this handle information class. Unknown query
 	// support or flags fail closed; native alias qualification covers flags zero only.
 	let case = unsafe {

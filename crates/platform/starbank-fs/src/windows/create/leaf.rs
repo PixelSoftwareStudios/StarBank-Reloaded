@@ -11,7 +11,7 @@ const DEVICE_NAMES: [&[u8]; 6] = [b"CON", b"PRN", b"AUX", b"NUL", b"CONIN$", b"C
 const DEVICE_PREFIXES: [&[u8]; 2] = [b"COM", b"LPT"];
 const SUPERSCRIPT_DEVICE_DIGITS: [u16; 3] = ['¹' as u16, '²' as u16, '³' as u16];
 
-pub(super) fn validate(name: &OsStr) -> Result<(), StorageError> {
+pub(in crate::windows) fn validate(name: &OsStr) -> Result<(), StorageError> {
 	super::super::check_component(name)?;
 	let units: Vec<_> = name.encode_wide().take(MAX_LEAF_UNITS + 1).collect();
 	if units.is_empty() || units.len() > MAX_LEAF_UNITS {

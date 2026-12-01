@@ -106,6 +106,15 @@ impl PrivateStageSecurity {
 		relative::create_private_file(&scope.parent, leaf, PRIVATE_STAGE_ACCESS, &self.descriptor)
 	}
 
+	pub(super) fn create_directory(
+		&self,
+		parent: &File,
+		leaf: &OsStr,
+		access: u32,
+	) -> Result<File, StorageError> {
+		relative::create_private_directory(parent, leaf, access, &self.descriptor)
+	}
+
 	/// Call before the first payload write and again through freshly bound verification handles.
 	pub(super) fn verify(&self, file: &File) -> Result<(), StorageError> {
 		if SecurityObservation::read(file)? != self.expected {

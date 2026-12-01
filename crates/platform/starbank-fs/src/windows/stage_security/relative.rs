@@ -12,27 +12,22 @@ use std::{
 	ptr,
 };
 
-#[cfg(test)]
-use windows_sys::{
-	Wdk::Storage::FileSystem::FILE_DIRECTORY_FILE,
-	Win32::{
-		Foundation::{OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE},
-		Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_WRITE},
-	},
-};
 use windows_sys::{
 	Wdk::{
 		Foundation::OBJECT_ATTRIBUTES,
 		Storage::FileSystem::{
-			FILE_CREATE, FILE_NON_DIRECTORY_FILE, FILE_OPEN_NO_RECALL, FILE_OPEN_REPARSE_POINT,
-			FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
+			FILE_CREATE, FILE_DIRECTORY_FILE, FILE_NON_DIRECTORY_FILE, FILE_OPEN_NO_RECALL,
+			FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, NtCreateFile,
 		},
 	},
 	Win32::{
 		Foundation::{
-			HANDLE, NTSTATUS, STATUS_OBJECT_NAME_COLLISION, STATUS_SUCCESS, UNICODE_STRING,
+			HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE, STATUS_OBJECT_NAME_COLLISION,
+			STATUS_SUCCESS, UNICODE_STRING,
 		},
-		Storage::FileSystem::{FILE_ATTRIBUTE_ARCHIVE, FILE_SHARE_READ},
+		Storage::FileSystem::{
+			FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ, FILE_SHARE_WRITE,
+		},
 		System::{IO::IO_STATUS_BLOCK, WindowsProgramming::FILE_CREATED},
 	},
 };
@@ -47,7 +42,6 @@ pub(in crate::windows) enum RelativeKind {
 	File,
 	#[cfg(test)]
 	Directory,
-	#[cfg(test)]
 	NoReparseDirectory,
 }
 
@@ -58,6 +52,21 @@ pub(super) fn create_private_file(
 	descriptor: &SecurityDescriptor,
 ) -> Result<File, StorageError> {
 	create_relative_inner(parent, leaf, access, RelativeKind::File, Some(descriptor))
+}
+
+pub(super) fn create_private_directory(
+	parent: &File,
+	leaf: &OsStr,
+	access: u32,
+	descriptor: &SecurityDescriptor,
+) -> Result<File, StorageError> {
+	create_relative_inner(
+		parent,
+		leaf,
+		access,
+		RelativeKind::NoReparseDirectory,
+		Some(descriptor),
+	)
 }
 
 #[cfg(test)]
@@ -86,25 +95,30 @@ fn create_relative_inner(
 		MaximumLength: length,
 		Buffer: units.as_mut_ptr(),
 	};
-	let (share, attributes, flags, object_flags) = match kind {
+	let (share, attributes, flags, object_flags, operation) = match kind {
 		RelativeKind::File => (
 			FILE_SHARE_READ,
 			FILE_ATTRIBUTE_ARCHIVE,
 			FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_OPEN_NO_RECALL,
 			0,
+			"create Windows stage relative to held parent",
 		),
 		#[cfg(test)]
-		RelativeKind::Directory | RelativeKind::NoReparseDirectory => (
+		RelativeKind::Directory => (
+			FILE_SHARE_READ | FILE_SHARE_WRITE,
+			FILE_ATTRIBUTE_NORMAL,
+			FILE_DIRECTORY_FILE,
+			0,
+			"create Windows fixture directory relative to held parent",
+		),
+		RelativeKind::NoReparseDirectory => (
 			FILE_SHARE_READ | FILE_SHARE_WRITE,
 			FILE_ATTRIBUTE_NORMAL,
 			FILE_DIRECTORY_FILE,
 			// Set the provisioning policy through object attributes. Directory
 			// creation supports a limited set of CreateOptions.
-			if matches!(kind, RelativeKind::NoReparseDirectory) {
-				OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE
-			} else {
-				0
-			},
+			OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE,
+			"create Windows backup directory relative to held parent",
 		),
 	};
 	let object = OBJECT_ATTRIBUTES {
@@ -145,20 +159,20 @@ fn create_relative_inner(
 			io::ErrorKind::Other
 		};
 		return Err(StorageError::io(
-			"create Windows stage relative to held parent",
+			operation,
 			io::Error::new(kind, CreateFailure { status, options }),
 		));
 	}
 	if handle.is_null() {
 		return Err(StorageError::UnsafeMetadata(
-			"Windows stage has no file handle",
+			"Windows creation returned no file handle",
 		));
 	}
 	// SAFETY: a successful native call transfers this one owned handle.
 	let file = unsafe { File::from_raw_handle(handle) };
 	if completion.Information != FILE_CREATED as usize {
 		return Err(StorageError::UnsafeMetadata(
-			"Windows stage was not newly created",
+			"the Windows entry was not newly created",
 		));
 	}
 	Ok(file)
@@ -169,7 +183,7 @@ fn checked_leaf(leaf: &OsStr) -> Result<Vec<u16>, StorageError> {
 	let units: Vec<_> = leaf.encode_wide().take(MAX_NTFS_LEAF_UNITS + 1).collect();
 	if units.is_empty() || units.len() > MAX_NTFS_LEAF_UNITS {
 		return Err(StorageError::UnsafePath(
-			"Windows stage requires a bounded file name",
+			"Windows creation requires a bounded leaf name",
 		));
 	}
 	Ok(units)

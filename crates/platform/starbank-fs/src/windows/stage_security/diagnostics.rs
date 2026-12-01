@@ -18,9 +18,9 @@ use windows_sys::Win32::{
 		ACE_HEADER, AccessCheck,
 		Authorization::{GetSecurityInfo, SE_FILE_OBJECT},
 		GENERIC_MAPPING, GetAce, GetSecurityDescriptorSacl, GetTokenInformation, INHERIT_ONLY_ACE,
-		IsValidAcl, LABEL_SECURITY_INFORMATION, PRIVILEGE_SET, SE_DACL_PROTECTED,
-		SYSTEM_MANDATORY_LABEL_ACE, TOKEN_MANDATORY_LABEL, TOKEN_MANDATORY_POLICY,
-		TokenIntegrityLevel, TokenMandatoryPolicy,
+		IsValidAcl, LABEL_SECURITY_INFORMATION, PRIVILEGE_SET, PSECURITY_DESCRIPTOR,
+		SE_DACL_PROTECTED, SYSTEM_MANDATORY_LABEL_ACE, TOKEN_MANDATORY_LABEL,
+		TOKEN_MANDATORY_POLICY, TokenIntegrityLevel, TokenMandatoryPolicy,
 	},
 	Storage::FileSystem::{
 		FILE_ALL_ACCESS, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
@@ -31,6 +31,14 @@ const MANDATORY_LABEL_ACE_TYPE: u8 = 0x11;
 const BACKING_SDDL_MAX_BYTES: usize = 4096;
 // Revision 1, one subauthority, SECURITY_MANDATORY_LABEL_AUTHORITY (S-1-16).
 const INTEGRITY_SID_HEADER: [u8; SID_HEADER_BYTES] = [1, 1, 0, 0, 0, 0, 0, 16];
+
+impl SecurityDescriptor {
+	/// Borrows the fixture descriptor for a synchronous native call.
+	/// The descriptor retains ownership and must remain alive through the call.
+	pub(in crate::windows) fn fixture_ptr(&self) -> PSECURITY_DESCRIPTOR {
+		self.as_ptr()
+	}
+}
 
 pub(in crate::windows) fn verify_backing_access(sddl: &str) -> Result<(), StorageError> {
 	if sddl.len() > BACKING_SDDL_MAX_BYTES || !sddl.is_ascii() || sddl.as_bytes().contains(&0) {

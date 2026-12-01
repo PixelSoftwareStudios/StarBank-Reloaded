@@ -34,6 +34,7 @@ use windows_sys::Win32::{
 use crate::{CommitIntent, CommitOutcome, FileSnapshot, Fingerprint, StorageError};
 
 mod create;
+mod default_backup_directory;
 #[cfg(test)]
 mod guarded_tests;
 mod identity;
@@ -42,6 +43,7 @@ mod read_directory;
 mod stage_security;
 mod sync;
 
+pub use default_backup_directory::WindowsDefaultBackupDirectory;
 pub use identity::{WindowsDirectoryIdentity, WindowsFileIdentity, WindowsSourceReadGuard};
 
 const SPECIAL_ATTRIBUTES: u32 = FILE_ATTRIBUTE_DEVICE
@@ -490,3 +492,7 @@ mod transaction_qualification;
 
 #[cfg(test)]
 mod directory_qualification;
+
+#[cfg(test)]
+#[path = "windows/default_backup_directory/tests.rs"]
+mod default_backup_directory_tests;

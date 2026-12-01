@@ -47,6 +47,6 @@ pub use starbank_backup::{
 pub use unsupported::{check_replace_scope, commit, read_snapshot};
 #[cfg(windows)]
 pub use windows::{
-	WindowsDirectoryIdentity, WindowsFileIdentity, WindowsSourceReadGuard, check_replace_scope,
-	commit, read_snapshot,
+	WindowsDefaultBackupDirectory, WindowsDirectoryIdentity, WindowsFileIdentity,
+	WindowsSourceReadGuard, check_replace_scope, commit, read_snapshot,
 };
