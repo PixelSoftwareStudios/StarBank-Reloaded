@@ -330,6 +330,10 @@ jobs:
         if: ${{ !cancelled() && (steps.offline_web.outcome == 'success' || steps.offline_web.outcome == 'failure') }}
         timeout-minutes: 2
         run: pnpm --filter starbank-web exec node test/save-menu-isolated.mjs firefox
+      - name: Compare Firefox named-item queries
+        if: ${{ !cancelled() && (steps.offline_web.outcome == 'success' || steps.offline_web.outcome == 'failure') }}
+        timeout-minutes: 2
+        run: pnpm --filter starbank-web exec node test/save-menu-isolated.mjs firefox named_items
       - name: Test the breadcrumb layout and keyboard navigation
         run: pnpm --filter starbank-web exec node test/breadcrumbs.mjs chromium firefox webkit
 

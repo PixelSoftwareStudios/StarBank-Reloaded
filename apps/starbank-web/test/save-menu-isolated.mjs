@@ -3,7 +3,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bankPicker, startServer, verifyPreferences } from "./browser.mjs";
-import { observeBrowserPhases, verifySaveMenu } from "./save-menu.mjs";
+import {
+  observeBrowserPhases,
+  saveMenuAssertionPaths,
+  verifySaveMenu,
+} from "./save-menu.mjs";
 
 const supported = ["chromium", "firefox"];
 const viewport = { width: 1280, height: 720 };
@@ -18,8 +22,12 @@ const timeout = 10_000;
 const pageErrorLimit = 8;
 const errorTextLimit = 400;
 
-export async function verifyIsolatedSaveMenu(engine) {
+export async function verifyIsolatedSaveMenu(engine, assertionPath = "batch") {
   assert(supported.includes(engine), "Unknown isolated browser requested");
+  assert(
+    saveMenuAssertionPaths.includes(assertionPath),
+    "Unknown isolated save-menu assertion path",
+  );
   const playwright = await import(
     process.env.STARBANK_TEST_PLAYWRIGHT_MODULE ?? "playwright"
   );
@@ -32,7 +40,7 @@ export async function verifyIsolatedSaveMenu(engine) {
     phases = observeBrowserPhases(
       browser,
       context,
-      `${engine}: isolated save menu`,
+      `${engine}: isolated save menu (${assertionPath})`,
     );
     await context.addInitScript(() => {
       document.addEventListener(
@@ -95,7 +103,7 @@ export async function verifyIsolatedSaveMenu(engine) {
       .waitFor();
     assert.equal(await raw.textContent(), rawDraft);
     phases.phase("isolated: valid unapplied Raw draft entered");
-    await verifySaveMenu(page, phases.phase);
+    await verifySaveMenu(page, phases.phase, assertionPath);
     const copy = page.getByRole("dialog", {
       name: "Copy bank XML",
       exact: true,
@@ -144,7 +152,7 @@ export async function verifyIsolatedSaveMenu(engine) {
     assert.deepEqual(errors, []);
     phases.phase("isolated: opening backup checked; complete");
     console.log(
-      `${engine} ${browser.version()} isolated two-item save menu passed at 1280×720 with full preferences, dirty committed value, unapplied Raw draft, exact clipboard/source/opening bytes. Earlier picker, recovery and export history was excluded.`,
+      `${engine} ${browser.version()} isolated two-item save menu (${assertionPath}) passed at 1280×720 with full preferences, dirty committed value, unapplied Raw draft, exact clipboard/source/opening bytes. Earlier picker, recovery and export history was excluded.`,
     );
   } catch (error) {
     phases?.failure(error);
@@ -161,6 +169,12 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
-  assert(process.argv.length <= 3, "Pass at most one isolated browser name");
-  await verifyIsolatedSaveMenu(process.argv[2] ?? "firefox");
+  assert(
+    process.argv.length <= 4,
+    "Pass an optional browser name and save-menu assertion path",
+  );
+  await verifyIsolatedSaveMenu(
+    process.argv[2] ?? "firefox",
+    process.argv[3] ?? "batch",
+  );
 }
