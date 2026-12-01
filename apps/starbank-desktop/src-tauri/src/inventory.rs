@@ -309,7 +309,11 @@ pub(crate) async fn inventory_backup_status(
 	let app = window.app_handle().clone();
 	tauri::async_runtime::spawn_blocking(move || {
 		let inventory = app.state::<InventoryService>();
-		inventory.recorded_backups(generation, || crate::backup_location::backup_history(&app))
+		inventory.recorded_backups(
+			generation,
+			#[cfg(not(windows))]
+			|| crate::backup_location::backup_history(&app),
+		)
 	})
 	.await
 	.map_err(|_| InventoryError::Unavailable)?

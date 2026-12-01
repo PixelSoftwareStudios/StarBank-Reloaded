@@ -20,8 +20,9 @@ struct HeldFolder<'a> {
 /// throughout this call. No managed location or ambient path read is used. Each held
 /// parent is enumerated once, with the same aggregate source, entry and sidecar bounds
 /// as [`super::scan_backup_presence`]. Results retain input order, including duplicates.
-/// Unsafe bindings, conflicting aliases and incomplete observations produce `Unknown`;
-/// `NeverBackedUp` means only that no adjacent record was found in the complete scan.
+/// Unsafe bindings and conflicting aliases produce `Unknown`. Incomplete observations
+/// cannot establish absence, but retain any already recorded presence. `NeverBackedUp`
+/// means only that no adjacent record was found in the complete scan.
 #[must_use]
 pub fn scan_guarded_adjacent_backup_presence(
 	sources: &[(&BankSource, &WindowsSourceReadGuard)],

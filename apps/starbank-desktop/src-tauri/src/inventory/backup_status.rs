@@ -1,7 +1,15 @@
 use serde::Serialize;
-use starbank_fs::{BackupPresence, BackupPresenceDirectory, backup_source, scan_backup_presence};
+use starbank_fs::BackupPresence;
+#[cfg(not(windows))]
+use starbank_fs::{BackupPresenceDirectory, backup_source, scan_backup_presence};
 
-use crate::backup_location::{ManagedBackupFolder, ManagedBackupHistory};
+#[cfg(not(windows))]
+use crate::backup_location::ManagedBackupFolder;
+#[cfg(not(windows))]
+use crate::backup_location::ManagedBackupHistory;
+
+#[cfg(windows)]
+mod windows;
 
 use super::{InventoryError, InventoryService};
 
@@ -16,7 +24,7 @@ impl InventoryService {
 	pub(super) fn recorded_backups(
 		&self,
 		generation: u64,
-		history: impl FnOnce() -> ManagedBackupHistory,
+		#[cfg(not(windows))] history: impl FnOnce() -> ManagedBackupHistory,
 	) -> Result<Vec<InventoryBackupStatus>, InventoryError> {
 		let _lease = self
 			.backup_status_scan
@@ -29,46 +37,54 @@ impl InventoryService {
 			}
 			state.banks.clone()
 		};
-		let mut report = Vec::with_capacity(targets.len());
-		let mut viable_positions = Vec::new();
-		let mut sources = Vec::new();
-		for (bank_id, authority) in targets {
-			if authority.validate().is_ok()
-				&& let Ok(source) = backup_source(authority.path())
-			{
-				sources.push(source);
-				viable_positions.push(report.len());
-			}
-			report.push(InventoryBackupStatus {
-				bank_id,
-				state: BackupPresence::Unknown,
-			});
-		}
-		if !sources.is_empty() {
-			let history = history();
-			let directories = history
-				.folders
-				.iter()
-				.map(|folder| match folder {
-					ManagedBackupFolder::Default(path) => BackupPresenceDirectory::Default(path),
-					ManagedBackupFolder::Selected(grant) => {
-						BackupPresenceDirectory::Selected(grant)
-					}
-				})
-				.collect::<Vec<_>>();
-			let states = scan_backup_presence(&sources, &directories);
-			for (position, state) in viable_positions.into_iter().zip(states) {
-				report[position].state = match state {
-					BackupPresence::NeverBackedUp if history.unavailable > 0 => {
-						BackupPresence::Unknown
-					}
-					_ => state,
-				};
-			}
-		}
+		#[cfg(windows)]
+		let report = windows::observe(targets);
+		#[cfg(not(windows))]
+		let report = observe(targets, history);
 		self.validate_batch_generation(generation)?;
 		Ok(report)
 	}
+}
+
+#[cfg(not(windows))]
+fn observe(
+	targets: std::collections::BTreeMap<String, super::BankAuthority>,
+	history: impl FnOnce() -> ManagedBackupHistory,
+) -> Vec<InventoryBackupStatus> {
+	let mut report = Vec::with_capacity(targets.len());
+	let mut viable_positions = Vec::new();
+	let mut sources = Vec::new();
+	for (bank_id, authority) in targets {
+		if authority.validate().is_ok()
+			&& let Ok(source) = backup_source(authority.path())
+		{
+			sources.push(source);
+			viable_positions.push(report.len());
+		}
+		report.push(InventoryBackupStatus {
+			bank_id,
+			state: BackupPresence::Unknown,
+		});
+	}
+	if !sources.is_empty() {
+		let history = history();
+		let directories = history
+			.folders
+			.iter()
+			.map(|folder| match folder {
+				ManagedBackupFolder::Default(path) => BackupPresenceDirectory::Default(path),
+				ManagedBackupFolder::Selected(grant) => BackupPresenceDirectory::Selected(grant),
+			})
+			.collect::<Vec<_>>();
+		let states = scan_backup_presence(&sources, &directories);
+		for (position, state) in viable_positions.into_iter().zip(states) {
+			report[position].state = match state {
+				BackupPresence::NeverBackedUp if history.unavailable > 0 => BackupPresence::Unknown,
+				_ => state,
+			};
+		}
+	}
+	report
 }
 
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]

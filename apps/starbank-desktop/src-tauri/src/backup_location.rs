@@ -43,6 +43,7 @@ impl ManagedBackupFolder {
 	}
 }
 
+#[cfg(any(not(windows), test))]
 pub(crate) struct ManagedBackupHistory {
 	pub(crate) folders: Vec<ManagedBackupFolder>,
 	pub(crate) unavailable: usize,
@@ -328,6 +329,7 @@ fn write_folder(
 	}
 }
 
+#[cfg(not(windows))]
 pub(crate) fn backup_history(app: &AppHandle) -> ManagedBackupHistory {
 	let mut folders = Vec::new();
 	let mut unavailable = 0;

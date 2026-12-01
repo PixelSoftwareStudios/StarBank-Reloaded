@@ -81,7 +81,7 @@ impl BankAuthority {
 	}
 
 	#[cfg(windows)]
-	fn hold_current(&self) -> Result<WindowsSourceReadGuard, InventoryError> {
+	pub(super) fn hold_current(&self) -> Result<WindowsSourceReadGuard, InventoryError> {
 		let guard =
 			WindowsSourceReadGuard::open(&self.path).map_err(|_| InventoryError::StaleBank)?;
 		self.validate_held_root(&guard)?;
