@@ -106,14 +106,41 @@ fn numeric_patch_errors_report_the_original_operation_without_effects() {
 	let destination = fixture.path.join("PrivateDestination.sc2bank");
 	let current_digest = digest(&source);
 	let rejected = "Private numeric input";
-	for (invalid_key, valid_key, code) in [(0, 1, "invalid_fixed"), (1, 0, "invalid_integer")] {
+	let rename_section = object!({"op":"rename_section","section":0,"name":"Private section"});
+	let remove_key = object!({"op":"remove_key","section":0,"key":0});
+	for (valid_key, prior_structure, invalid_operation, code) in [
+		(
+			1,
+			rename_section.clone(),
+			object!({"op":"set_value","section":0,"key":0,"value":0,"lexeme":rejected}),
+			"invalid_fixed",
+		),
+		(
+			0,
+			rename_section,
+			object!({"op":"set_value","section":0,"key":1,"value":0,"lexeme":rejected}),
+			"invalid_integer",
+		),
+		(
+			1,
+			remove_key.clone(),
+			object!({"op":"add_value","section":0,"key":1,"name":"Private value","kind":"int","lexeme":rejected}),
+			"invalid_integer",
+		),
+		(
+			1,
+			remove_key,
+			object!({"op":"set_value_type","section":0,"key":1,"value":0,"kind":"fixed","lexeme":rejected}),
+			"invalid_fixed",
+		),
+	] {
 		let patch = object!({
 			"schema_version": 1,
 			"expected_sha256": current_digest,
 			"operations": [
 				{"op":"set_value","section":0,"key":valid_key,"value":0,"lexeme":"7"},
-				{"op":"rename_section","section":0,"name":"Private section"},
-				{"op":"set_value","section":0,"key":invalid_key,"value":0,"lexeme":rejected}
+				prior_structure,
+				invalid_operation
 			]
 		});
 		let patch_bytes = serde_json::to_vec(&patch).expect("serialize numeric patch");

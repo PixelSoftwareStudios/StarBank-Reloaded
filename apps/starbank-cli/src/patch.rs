@@ -170,7 +170,14 @@ impl Patch {
 				}
 				ResolvedOp::Structure(change) => {
 					flush_values(session, &mut batched_values, &touched_values)?;
-					let _ = session.apply_structure(session.revision(), change)?;
+					let _ = session
+						.apply_structure(session.revision(), change)
+						.map_err(|error| match error {
+							EditorError::InvalidValue { source, .. }
+							| EditorError::InvalidAddedValue { source, .. } => Failure::from(error)
+								.with_numeric_edit_issue(operation_index, source),
+							_ => error.into(),
+						})?;
 				}
 			}
 		}
