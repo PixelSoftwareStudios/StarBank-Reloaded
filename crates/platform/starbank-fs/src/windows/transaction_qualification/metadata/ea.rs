@@ -4,13 +4,14 @@
 //! Calls: https://learn.microsoft.com/windows-hardware/drivers/ddi/ntifs/nf-ntifs-zwseteafile
 //! Query: https://learn.microsoft.com/previous-versions/ff625894(v=vs.85)
 
-use std::{collections::BTreeMap, fs::File, io, os::windows::io::AsRawHandle as _, ptr};
+use std::{collections::BTreeMap, fmt, fs::File, io, os::windows::io::AsRawHandle as _, ptr};
 
 use windows_sys::{
 	Wdk::Storage::FileSystem::{NtQueryEaFile, NtSetEaFile},
 	Win32::{
 		Foundation::{
-			NTSTATUS, STATUS_NO_EAS_ON_FILE, STATUS_NO_MORE_EAS, STATUS_PENDING, STATUS_SUCCESS,
+			NTSTATUS, STATUS_NO_EAS_ON_FILE, STATUS_NO_MORE_EAS, STATUS_PENDING,
+			STATUS_SHARING_VIOLATION, STATUS_SUCCESS, STATUS_TRANSACTIONAL_CONFLICT,
 		},
 		System::IO::IO_STATUS_BLOCK,
 	},
@@ -27,8 +28,10 @@ const FIRST_NAME: &[u8] = b"STARBANK_BINARY_ONE";
 const SECOND_NAME: &[u8] = b"STARBANK_BINARY_TWO";
 const FIRST_VALUE: &[u8] = &[0, 0xff, 0x7f, 1, 0];
 const SECOND_VALUE: &[u8] = &[0x80, 0, 2, 0xfe];
+const MARKER_VALUE: &[u8] = &[0xa6, 0, 0x2b, 0xff, 9, 1];
+const INFORMATION_NOT_REPORTED: usize = usize::MAX;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Value {
 	flags: u8,
 	bytes: Vec<u8>,
@@ -41,6 +44,48 @@ pub(super) struct EaSnapshot(BTreeMap<Vec<u8>, Value>);
 #[repr(C, align(4))]
 struct Buffer([u8; MAX_BYTES]);
 
+#[derive(Clone, Copy, Debug)]
+struct SetReport {
+	returned: NTSTATUS,
+	completion: Option<NTSTATUS>,
+	information: Option<usize>,
+}
+
+impl SetReport {
+	fn returned_success(self) -> bool {
+		self.returned == STATUS_SUCCESS
+	}
+
+	fn successful(self) -> bool {
+		self.returned_success() && self.completion_agrees()
+	}
+
+	fn refused_by_conflict(self) -> bool {
+		matches!(
+			self.returned,
+			STATUS_SHARING_VIOLATION | STATUS_TRANSACTIONAL_CONFLICT
+		) && self.completion_agrees()
+	}
+
+	fn completion_agrees(self) -> bool {
+		self.completion.is_none_or(|status| status == self.returned)
+	}
+}
+
+impl fmt::Display for SetReport {
+	fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
+		write!(output, "returned={:#010x}", self.returned)?;
+		match self.completion {
+			Some(status) => write!(output, " completion={status:#010x}")?,
+			None => output.write_str(" completion=unreported")?,
+		}
+		match self.information {
+			Some(information) => write!(output, " information={information}"),
+			None => output.write_str(" information=unreported"),
+		}
+	}
+}
+
 /// Requires a synchronous owned fixture handle with READ_EA and WRITE_EA access.
 pub(super) fn seed(file: &File) -> io::Result<()> {
 	if !read(file)?.0.is_empty() {
@@ -49,24 +94,59 @@ pub(super) fn seed(file: &File) -> io::Result<()> {
 		));
 	}
 	let (buffer, length) = fixture_buffer()?;
-	let mut completion = IO_STATUS_BLOCK::default();
-	// SAFETY: the caller supplies a synchronous live fixture handle. The aligned,
-	// initialized input and status block remain alive until synchronous completion.
-	let status = unsafe {
-		NtSetEaFile(
-			file.as_raw_handle(),
-			&raw mut completion,
-			ptr::from_ref(&buffer).cast(),
-			u32::try_from(length).map_err(|_| invalid("EA fixture size overflow"))?,
-		)
-	};
-	completed(status, &completion, "seed fixture EAs")?;
+	let report = set(file, &buffer, length)?;
+	if !report.successful() {
+		return Err(io::Error::other(format!("seed fixture EAs: {report}")));
+	}
 	if read(file)? != parse(&buffer.0[..length])? {
 		return Err(invalid("native EA seed readback differs from fixture"));
 	}
 	Ok(())
 }
 
+fn marked_snapshot(original: &EaSnapshot) -> io::Result<EaSnapshot> {
+	let mut values = original.0.clone();
+	let value = values
+		.get_mut(FIRST_NAME)
+		.filter(|value| value.flags == 0 && value.bytes == FIRST_VALUE)
+		.ok_or_else(|| invalid("the original seeded EA marker is absent or changed"))?;
+	value.bytes = MARKER_VALUE.to_vec();
+	Ok(EaSnapshot(values))
+}
+
+fn set_marker(file: &File) -> io::Result<SetReport> {
+	let mut buffer = Buffer([0; MAX_BYTES]);
+	let length = encode_fixture_entry(&mut buffer, 0, 0, FIRST_NAME, MARKER_VALUE)?;
+	set(file, &buffer, length)
+}
+
+fn set(file: &File, buffer: &Buffer, length: usize) -> io::Result<SetReport> {
+	let length = u32::try_from(length).map_err(|_| invalid("EA fixture size overflow"))?;
+	let mut completion = IO_STATUS_BLOCK {
+		Information: INFORMATION_NOT_REPORTED,
+		..Default::default()
+	};
+	completion.Anonymous.Status = STATUS_PENDING;
+	// SAFETY: the caller supplies a synchronous live fixture handle. The aligned,
+	// initialized input and status block remain alive until synchronous completion.
+	let returned = unsafe {
+		NtSetEaFile(
+			file.as_raw_handle(),
+			&raw mut completion,
+			ptr::from_ref(buffer).cast(),
+			length,
+		)
+	};
+	pending_fail_stop(returned);
+	// SAFETY: Status was initialized and is the active union member for NT I/O completion.
+	let completed = unsafe { completion.Anonymous.Status };
+	Ok(SetReport {
+		returned,
+		completion: (completed != STATUS_PENDING).then_some(completed),
+		information: (completion.Information != INFORMATION_NOT_REPORTED)
+			.then_some(completion.Information),
+	})
+}
 /// Requires a synchronous fixture handle with READ_EA; never changes the data cursor.
 pub(super) fn read(file: &File) -> io::Result<EaSnapshot> {
 	let mut all = BTreeMap::new();
@@ -148,29 +228,35 @@ fn fixture_buffer() -> io::Result<(Buffer, usize)> {
 	let mut buffer = Buffer([0; MAX_BYTES]);
 	let first_size = HEADER_BYTES + FIRST_NAME.len() + 1 + FIRST_VALUE.len();
 	let second = first_size.next_multiple_of(ENTRY_ALIGNMENT);
-	let end = second + HEADER_BYTES + SECOND_NAME.len() + 1 + SECOND_VALUE.len();
-	for (offset, next, name, value) in [
-		(0, second, FIRST_NAME, FIRST_VALUE),
-		(second, 0, SECOND_NAME, SECOND_VALUE),
-	] {
-		buffer.0[offset..offset + 4].copy_from_slice(
-			&u32::try_from(next)
-				.map_err(|_| invalid("fixture EA offset overflow"))?
-				.to_le_bytes(),
-		);
-		buffer.0[offset + 5] =
-			u8::try_from(name.len()).map_err(|_| invalid("fixture EA name overflow"))?;
-		buffer.0[offset + 6..offset + 8].copy_from_slice(
-			&u16::try_from(value.len())
-				.map_err(|_| invalid("fixture EA value overflow"))?
-				.to_le_bytes(),
-		);
-		let start = offset + HEADER_BYTES;
-		buffer.0[start..start + name.len()].copy_from_slice(name);
-		let value_start = start + name.len() + 1;
-		buffer.0[value_start..value_start + value.len()].copy_from_slice(value);
-	}
+	encode_fixture_entry(&mut buffer, 0, second, FIRST_NAME, FIRST_VALUE)?;
+	let end = encode_fixture_entry(&mut buffer, second, 0, SECOND_NAME, SECOND_VALUE)?;
 	Ok((buffer, end))
+}
+
+fn encode_fixture_entry(
+	buffer: &mut Buffer,
+	offset: usize,
+	next: usize,
+	name: &[u8],
+	value: &[u8],
+) -> io::Result<usize> {
+	buffer.0[offset..offset + 4].copy_from_slice(
+		&u32::try_from(next)
+			.map_err(|_| invalid("fixture EA offset overflow"))?
+			.to_le_bytes(),
+	);
+	buffer.0[offset + 5] =
+		u8::try_from(name.len()).map_err(|_| invalid("fixture EA name overflow"))?;
+	buffer.0[offset + 6..offset + 8].copy_from_slice(
+		&u16::try_from(value.len())
+			.map_err(|_| invalid("fixture EA value overflow"))?
+			.to_le_bytes(),
+	);
+	let start = offset + HEADER_BYTES;
+	buffer.0[start..start + name.len()].copy_from_slice(name);
+	let value_start = start + name.len() + 1;
+	buffer.0[value_start..value_start + value.len()].copy_from_slice(value);
+	Ok(value_start + value.len())
 }
 
 fn parse(bytes: &[u8]) -> io::Result<EaSnapshot> {
@@ -259,3 +345,7 @@ fn invalid(reason: &'static str) -> io::Error {
 #[cfg(test)]
 #[path = "ea/parser_test.rs"]
 mod parser_test;
+
+#[cfg(test)]
+#[path = "ea/preopened_actor.rs"]
+mod preopened_actor;
