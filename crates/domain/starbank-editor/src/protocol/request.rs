@@ -43,6 +43,8 @@ pub(super) enum Operation {
 	Reset,
 	RevertToSaved,
 	Prepare(ContextOptions),
+	CheckSignature(WireContext),
+	Resign(WireContext),
 	Close(CloseOptions),
 }
 
@@ -82,6 +84,12 @@ pub(super) struct WireContext {
 pub(super) struct WireEdit {
 	pub(super) id: String,
 	pub(super) value: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SigningOptions {
+	context: WireContext,
 }
 
 #[derive(Default, Deserialize)]
@@ -153,6 +161,8 @@ enum CommandKind {
 	Reset,
 	RevertToSaved,
 	Prepare,
+	CheckSignature,
+	Resign,
 	Close,
 }
 
@@ -259,6 +269,14 @@ fn decode_action(
 			Operation::Profile(ProfileOperation::Apply(required_payload(payload)?))
 		}
 		CommandKind::Prepare => Operation::Prepare(context_options(payload)?),
+		CommandKind::CheckSignature | CommandKind::Resign => {
+			let options: SigningOptions = required_payload(payload)?;
+			if matches!(kind, CommandKind::CheckSignature) {
+				Operation::CheckSignature(options.context)
+			} else {
+				Operation::Resign(options.context)
+			}
+		}
 		CommandKind::Close => Operation::Close(optional_payload(payload)?),
 		kind => {
 			require_absent(payload)?;

@@ -14,6 +14,7 @@ mod native_save;
 mod profile;
 mod reply;
 mod request;
+mod signing;
 mod snapshot;
 mod structure;
 mod values;
@@ -143,6 +144,27 @@ impl Engine {
 		operation: Operation,
 		bytes: Option<&[u8]>,
 	) -> WireReply {
+		let operation = match operation {
+			Operation::CheckSignature(context) => {
+				return self.signing_command(
+					request_id,
+					target,
+					signing::SignatureOperation::Check,
+					context,
+					bytes,
+				);
+			}
+			Operation::Resign(context) => {
+				return self.signing_command(
+					request_id,
+					target,
+					signing::SignatureOperation::Resign,
+					context,
+					bytes,
+				);
+			}
+			operation => operation,
+		};
 		let Some(active) = self
 			.active
 			.as_mut()
@@ -340,7 +362,9 @@ fn execute(
 		Operation::ReplaceRaw
 		| Operation::ReplaceRawText
 		| Operation::Close(_)
-		| Operation::Profile(_) => {
+		| Operation::Profile(_)
+		| Operation::CheckSignature(_)
+		| Operation::Resign(_) => {
 			return Err(ProtocolError::Internal);
 		}
 	}

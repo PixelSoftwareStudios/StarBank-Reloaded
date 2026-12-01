@@ -47,6 +47,9 @@ pub(super) enum ReplyResult<'a> {
 	RawText {
 		source_encoding: &'static str,
 	},
+	SignatureChecked {
+		signature_status: WireSignatureStatus,
+	},
 	Prepared {
 		signature_status: WireSignatureStatus,
 	},

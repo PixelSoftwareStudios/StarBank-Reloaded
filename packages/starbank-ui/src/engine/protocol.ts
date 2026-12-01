@@ -108,6 +108,10 @@ export type EngineCommand =
         readonly discard_current?: boolean;
       };
     }
+  | {
+      readonly kind: "check_signature" | "resign";
+      readonly payload: { readonly context: EngineSigningContext };
+    }
   | { readonly kind: "snapshot" }
   | { readonly kind: "raw" }
   | { readonly kind: "raw_text" }
@@ -218,6 +222,10 @@ export type EngineSourceEncoding = v.InferOutput<typeof sourceEncoding>;
 
 const emptyPayload = v.object({});
 const resultSchema = v.variant("kind", [
+  v.strictObject({
+    kind: v.literal("signature_checked"),
+    payload: v.strictObject({ signature_status: signatureStatus }),
+  }),
   v.object({ kind: v.literal("snapshot"), payload: engineSnapshot }),
   v.object({
     kind: v.literal("value_validation"),
