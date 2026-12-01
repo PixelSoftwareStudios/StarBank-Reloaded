@@ -586,6 +586,13 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::metadata::prewrite::local_ntfs_transactional_prewrite_metadata_observes_profile_before_mutation)'
+      - name: Witness the typed Windows transactional EA query limitation
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::metadata::prewrite::local_ntfs_transactional_prewrite_ea_query_reports_typed_unsupported_without_mutation)'
       - name: Qualify ordinary access exclusion for pinned Windows recovery evidence
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 3

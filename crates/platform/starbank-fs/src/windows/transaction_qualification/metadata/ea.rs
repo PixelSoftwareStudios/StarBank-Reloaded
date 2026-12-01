@@ -17,6 +17,9 @@ use windows_sys::{
 	},
 };
 
+mod query_error;
+pub(super) use query_error::QueryError;
+
 const HEADER_BYTES: usize = 8;
 const ENTRY_ALIGNMENT: usize = 4;
 const FILE_NEED_EA: u8 = 0x80;
@@ -178,7 +181,7 @@ pub(super) fn read(file: &File) -> io::Result<EaSnapshot> {
 			return Ok(EaSnapshot(all));
 		}
 		// Partial-buffer warnings are errors, never an accepted complete snapshot.
-		completed(status, &completion, "enumerate fixture EAs")?;
+		completed(query, status, &completion)?;
 		let bytes = buffer
 			.0
 			.get(..completion.Information)
@@ -207,19 +210,22 @@ fn pending_fail_stop(status: NTSTATUS) {
 	}
 }
 
-fn completed(status: NTSTATUS, completion: &IO_STATUS_BLOCK, operation: &str) -> io::Result<()> {
+fn completed(query_index: usize, status: NTSTATUS, completion: &IO_STATUS_BLOCK) -> io::Result<()> {
 	pending_fail_stop(status);
 	if status != STATUS_SUCCESS {
-		return Err(io::Error::other(format!(
-			"{operation}: NTSTATUS {status:#010x}"
-		)));
+		return Err(io::Error::other(QueryError::Returned {
+			query_index,
+			returned_ntstatus: status,
+		}));
 	}
 	// SAFETY: only the Status union member is written for completed NT I/O.
 	let final_status = unsafe { completion.Anonymous.Status };
 	if final_status != STATUS_SUCCESS {
-		return Err(io::Error::other(format!(
-			"{operation}: completion NTSTATUS {final_status:#010x}"
-		)));
+		return Err(io::Error::other(QueryError::Completion {
+			query_index,
+			returned_ntstatus: status,
+			completion_ntstatus: final_status,
+		}));
 	}
 	Ok(())
 }

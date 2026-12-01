@@ -14,7 +14,7 @@ use std::{
 	io::{self, Write as _},
 };
 
-use windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION;
+use windows_sys::Win32::Foundation::{ERROR_SHARING_VIOLATION, STATUS_EAS_NOT_SUPPORTED};
 
 use super::{
 	BEFORE, BasicSnapshot, Fixture, MetadataSnapshot, ea, handle, prepare_reduced_fixture,
@@ -88,6 +88,78 @@ fn local_ntfs_transactional_prewrite_metadata_observes_profile_before_mutation()
 			),
 			other => return Err(observation_error("open writer", other).into()),
 		}
+		Ok(())
+	})?;
+	temporary.close()?;
+	Ok(())
+}
+
+#[test]
+#[ignore = "native NTFS negative witness; observed transacted EA query failure does not qualify admission"]
+fn local_ntfs_transactional_prewrite_ea_query_reports_typed_unsupported_without_mutation()
+-> Result<(), Box<dyn Error>> {
+	let temporary = tempfile::tempdir()?;
+	let root = prepare_reduced_fixture(&temporary)?;
+	with_reduced_token(move || {
+		let fixture = Fixture::seed(&root, "prewrite-ea-query-negative-witness")?;
+		require_full_baseline(
+			&fixture,
+			"EA negative witness fresh ordinary positive control",
+		)?;
+		eprintln!(
+			"TxF EA query negative witness: fresh ordinary complete metadata and nonempty EA positive control passed"
+		);
+		let transaction = handle::Transaction::begin().map_err(io::Error::other)?;
+		let writer = match fixture
+			.target
+			.checked_writer(&transaction, fixture.opening.fingerprint())
+		{
+			Ok(writer) => writer,
+			Err(error) => {
+				transaction.rollback().map_err(io::Error::other)?;
+				require_full_baseline(
+					&fixture,
+					"EA negative witness after failed checked admission",
+				)?;
+				return Err(io::Error::other(format!(
+					"EA negative witness checked writer admission failed: {error}"
+				))
+				.into());
+			}
+		};
+		let queried = ea::read(&writer);
+		let _ = writeln!(
+			io::stderr().lock(),
+			"TxF EA query negative witness: writer_open=true before_mutation=true query_outcome={:?}; rollback/full-baseline proof pending",
+			queried.as_ref().map(|_| "success")
+		);
+		drop(writer);
+		transaction.rollback().map_err(|error| {
+			io::Error::other(format!("EA negative witness rollback failed: {error}"))
+		})?;
+		eprintln!("TxF EA query negative witness: writer_closed=true rollback_confirmed=true");
+		require_full_baseline(
+			&fixture,
+			"EA negative witness fresh full baseline after rollback",
+		)?;
+		eprintln!("TxF EA query negative witness: fresh_full_baseline_verified=true");
+		let query_index = match queried {
+			Err(error) => ea::QueryError::returned_query(&error, STATUS_EAS_NOT_SUPPORTED)
+				.ok_or_else(|| {
+					io::Error::other(format!(
+						"EA negative witness did not observe direct typed STATUS_EAS_NOT_SUPPORTED: {error}"
+					))
+				})?,
+			Ok(_) => {
+				return Err(io::Error::other(
+					"EA negative witness query unexpectedly succeeded; no unsupported-query witness observed",
+				)
+				.into());
+			}
+		};
+		eprintln!(
+			"TxF EA query negative witness: negative_witness_complete=true admission_supported=false query_index={query_index} returned_ntstatus={STATUS_EAS_NOT_SUPPORTED:#010x}; no empty-EA substitution, fallback or prewrite admission claim"
+		);
 		Ok(())
 	})?;
 	temporary.close()?;
