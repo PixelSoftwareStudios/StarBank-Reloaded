@@ -24,6 +24,10 @@ import {
   createDesktopProfileImportFixture,
   verifyDesktopProfileImport,
 } from "./desktop-profile-import.mjs";
+import {
+  desktopTouchViewport,
+  verifyDesktopToolsTouch,
+} from "./desktop-tools-touch.mjs";
 import { verifyEmptyEngineCloseProbe } from "./native-close-probe.mjs";
 import {
   presentationSettingKeys,
@@ -1922,6 +1926,7 @@ async function verifyRenderer(
   const batchCapabilityReply = batchCapabilityCase
     ? createBatchCapabilityReply(batchCapabilityCase)
     : undefined;
+  const touchTools = openRecovery === "touch_tools";
   const nativeClipboard = openRecovery === "clipboard_native";
   const removedRevert = openRecovery === "removed_revert";
   const clipboardMode =
@@ -1937,7 +1942,8 @@ async function verifyRenderer(
   const context = await browser.newContext({
     offline: true,
     serviceWorkers: "block",
-    viewport: { width: 850, height: 500 },
+    viewport: touchTools ? desktopTouchViewport : { width: 850, height: 500 },
+    ...(touchTools ? { hasTouch: true } : {}),
     colorScheme: canOverwrite ? "dark" : "light",
   });
   const engine = new WasmBankEngine();
@@ -1986,6 +1992,18 @@ async function verifyRenderer(
       await configureDesktopClipboard(page, clipboardMode ?? "denied");
     await bindRenderer(page, bridge);
     await page.goto(origin);
+    if (touchTools) {
+      await openBank(page);
+      await editGold(page, "002");
+      await verifyDesktopToolsTouch(page, bridge);
+      assert.deepEqual(bridge.unexpected, []);
+      assert.deepEqual(errors, []);
+      assert.deepEqual(rejected, []);
+      console.log(
+        `Chromium ${browser.version()} ${buildPlatformLabel}-labelled desktop renderer passed emulated touch Tools placement/outside dismissal at 390×640 with synthetic IPC; native/physical touch remains unqualified.`,
+      );
+      return;
+    }
     if (historyCapabilityCase) {
       await openBank(page);
       await editGold(page, "002");
@@ -2195,6 +2213,7 @@ try {
   await verifyRenderer(browser, false, "clipboard_absent");
   await verifyRenderer(browser, false, "clipboard_denied");
   await verifyRenderer(browser, false, "clipboard_native");
+  await verifyRenderer(browser, false, "touch_tools");
   for (const capability of adjacentHistoryCapabilityCases) {
     await verifyRenderer(
       browser,
