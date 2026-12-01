@@ -52,9 +52,9 @@ mod restricted_read;
 #[path = "security_qualification/restricted_token.rs"]
 mod restricted_token;
 
-pub(in crate::windows) use fixture_acl::prepare_reduced_fixture;
+pub(crate) use fixture_acl::prepare_reduced_fixture;
 use restricted_read::{CONTROL_BYTES, qualify_restricted_read};
-pub(in crate::windows) use restricted_token::with_reduced_token;
+pub(crate) use restricted_token::with_reduced_token;
 use restricted_token::{Actors, TokenInformation};
 
 const SECURITY_DIRECTORY: &str = "PrivateStageSecurity";

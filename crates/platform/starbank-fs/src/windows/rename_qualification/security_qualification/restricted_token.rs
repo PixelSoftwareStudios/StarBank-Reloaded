@@ -151,9 +151,7 @@ impl Actors {
 	}
 }
 
-pub(in crate::windows) fn with_reduced_token(
-	action: impl FnOnce() -> FixtureResult + Send,
-) -> io::Result<()> {
+pub(crate) fn with_reduced_token(action: impl FnOnce() -> FixtureResult + Send) -> io::Result<()> {
 	Actors::for_current_user()?.as_creator(|_| action())
 }
 

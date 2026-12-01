@@ -31,7 +31,7 @@ mod flush_qualification;
 mod readback_qualification;
 mod security_qualification;
 
-pub(in crate::windows) use security_qualification::{prepare_reduced_fixture, with_reduced_token};
+pub(crate) use security_qualification::{prepare_reduced_fixture, with_reduced_token};
 
 const STAGED_NAME: &str = "PendingBank.sc2bank";
 const DESTINATION_NAME: &str = "PublishedBank.SC2Bank";

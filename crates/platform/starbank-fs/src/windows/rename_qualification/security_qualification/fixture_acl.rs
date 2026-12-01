@@ -30,7 +30,7 @@ use super::super::require_ntfs;
 use super::{SecurityObservation, descriptor, restricted_token::source_user, win32};
 use crate::windows::{DirectoryScope, Identity, NO_REPARSE_OR_RECALL, check_directory};
 
-pub(in crate::windows) fn prepare_reduced_fixture(
+pub(crate) fn prepare_reduced_fixture(
 	fixture: &tempfile::TempDir,
 ) -> Result<PathBuf, Box<dyn Error>> {
 	let metadata = fs::symlink_metadata(fixture.path())?;

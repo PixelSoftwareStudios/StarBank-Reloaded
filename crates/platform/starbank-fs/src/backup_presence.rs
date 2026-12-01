@@ -19,6 +19,11 @@ const MAX_ENTRIES_PER_DIRECTORY: usize = 10_000;
 const MAX_ENTRIES: usize = 65_536;
 const MAX_SIDECARS: usize = 8_192;
 
+#[cfg(windows)]
+mod guarded;
+#[cfg(windows)]
+pub use guarded::scan_guarded_adjacent_backup_presence;
+
 /// Observed history from metadata alone. Payload integrity is a separate check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
