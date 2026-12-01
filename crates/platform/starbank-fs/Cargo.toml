@@ -41,7 +41,12 @@ windows-sys = { workspace = true, features = [
 tempfile = "=3.27.0"
 
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { workspace = true, features = ["Win32_System_JobObjects", "Win32_System_Memory"] }
+windows-sys = { workspace = true, features = [
+	"Win32_System_JobObjects",
+	"Win32_System_LibraryLoader",
+	"Win32_System_Memory",
+	"Win32_System_SystemInformation",
+] }
 
 [lints]
 workspace = true
