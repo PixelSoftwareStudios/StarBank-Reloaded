@@ -87,6 +87,11 @@ jobs:
           STARBANK_ENOSPC_TMPFS="$fixture" cargo nextest run -p starbank-fs --locked \
             --run-ignored only --no-tests fail --success-output immediate \
             -E 'package(=starbank-fs) & binary(=linux_enospc)'
+      - name: Demonstrate hidden ext4 metadata loss on owned files
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        shell: bash
+        timeout-minutes: 3
+        run: bash crates/platform/starbank-fs/verification/linux-hidden-metadata/run.sh
       - name: Exercise APFS staging space exhaustion
         if: runner.os == 'macOS'
         run: sh crates/platform/starbank-fs/verification/macos-enospc.sh

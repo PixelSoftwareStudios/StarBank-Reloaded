@@ -25,6 +25,16 @@ docker run --rm -i --pull=never --network none --read-only \
 
 This establishes native Linux behavior on the disposable local ext4 volume with the stated fixtures. No product Linux overwrite path, power interruption, privileged-attribute copying, fscrypt, fs-verity, project IDs, network filesystem or overlay mount was exercised.
 
+### Hosted hidden-metadata negative control
+
+WP-07 / REQ-SAVE-02. The next [owned hosted fixture](linux-hidden-metadata/README.md) seeds one actual binary `trusted.*` attribute under an observer that already has `CAP_SYS_ADMIN`, then runs the exchange actor as the ordinary file owner with empty capability sets, no supplementary groups and `no_new_privs`. The actor closes inherited file descriptions and independently opens the exact ordinary files with no-follow/nonblocking flags, comparing their complete identities to the held witnesses. It must observe the visible control attribute, omit the known trusted name from listing, record the actual direct-read failure, copy visible metadata and exchange the synthetic inodes.
+
+The observer must independently prove that the live name now carries the stage's identity/new bytes without the trusted attribute, while the displaced original retains its identity, bytes and exact trusted value. Successful visible-only verification is therefore a negative preservation result, not qualification for product overwrite. The fixture requires actual ext4 via held-file filesystem/device and mount-ID checks; absent capability or filesystem profiles fail the selected case rather than count as a pass.
+
+The wrapper admits an exclusive mode-0700 hosted runner-temporary fixture with exact device/inode receipts. The observer binds its expected ordinary UID/GID to the CI sudo origin, uses fixed exclusive leaf names and held descriptors, bounds child termination/reap and deletes only its two identity-checked files after successful observation. The wrapper removes only known outputs and empty directories. Failure retains its task-owned evidence; there is no recursive privileged cleanup, mount, image, user-bank or product operation. The trusted workflow/private directory is the admission boundary; environment flags alone do not attest a host or exclude malicious concurrent same-UID activity.
+
+Independent source review, ShellCheck, Bash syntax and whitespace checks passed; a non-hosted invocation refused with exit 2 before effects. Linux C compilation and native execution remain pending the two hosted Linux matrix legs. No local privileged operation was executed. Hidden-metadata copying, other filesystem/security policies, concurrent hostile actors, crash/power survival and production Linux replacement remain unqualified.
+
 ## Windows NTFS authoring and verifier gaps
 
 The existing product reads local Windows snapshots and cross-compiles the Win32 metadata bindings. There is no native Windows runtime evidence for this baseline. The Mac host lacks the MSVC linker, and the available virtual-machine CLI could not reach its local daemon. Start with an ordinary local NTFS fixture directory on a native Windows runner and an unprivileged product token. Keep create-only and replace-qualified capabilities separate.
