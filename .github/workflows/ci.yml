@@ -260,6 +260,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::process::local_ntfs_transaction_process_death_before_and_after_commit)'
+      - name: Qualify Windows default backup directory provisioning
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::directory_qualification::local_ntfs_reduced_default_backup_directory_provisioning)'
 
   wasm:
     name: Pure Rust on wasm32

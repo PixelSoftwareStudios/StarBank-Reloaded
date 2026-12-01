@@ -487,3 +487,6 @@ mod stream_qualification;
 
 #[cfg(test)]
 mod transaction_qualification;
+
+#[cfg(test)]
+mod directory_qualification;

@@ -15,7 +15,10 @@ use std::{
 #[cfg(test)]
 use windows_sys::{
 	Wdk::Storage::FileSystem::FILE_DIRECTORY_FILE,
-	Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_WRITE},
+	Win32::{
+		Foundation::{OBJ_CASE_INSENSITIVE, OBJ_DONT_REPARSE},
+		Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, FILE_SHARE_WRITE},
+	},
 };
 use windows_sys::{
 	Wdk::{
@@ -44,6 +47,8 @@ pub(in crate::windows) enum RelativeKind {
 	File,
 	#[cfg(test)]
 	Directory,
+	#[cfg(test)]
+	NoReparseDirectory,
 }
 
 pub(super) fn create_private_file(
@@ -81,28 +86,36 @@ fn create_relative_inner(
 		MaximumLength: length,
 		Buffer: units.as_mut_ptr(),
 	};
-	let object = OBJECT_ATTRIBUTES {
-		Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
-		RootDirectory: parent.as_raw_handle(),
-		ObjectName: &mut name,
-		Attributes: 0,
-		SecurityDescriptor: descriptor.map_or(ptr::null(), |descriptor| {
-			descriptor.as_ptr().cast_const().cast()
-		}),
-		SecurityQualityOfService: ptr::null_mut(),
-	};
-	let (share, attributes, flags) = match kind {
+	let (share, attributes, flags, object_flags) = match kind {
 		RelativeKind::File => (
 			FILE_SHARE_READ,
 			FILE_ATTRIBUTE_ARCHIVE,
 			FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_OPEN_NO_RECALL,
+			0,
 		),
 		#[cfg(test)]
-		RelativeKind::Directory => (
+		RelativeKind::Directory | RelativeKind::NoReparseDirectory => (
 			FILE_SHARE_READ | FILE_SHARE_WRITE,
 			FILE_ATTRIBUTE_NORMAL,
 			FILE_DIRECTORY_FILE,
+			// Set the provisioning policy through object attributes. Directory
+			// creation supports a limited set of CreateOptions.
+			if matches!(kind, RelativeKind::NoReparseDirectory) {
+				OBJ_CASE_INSENSITIVE | OBJ_DONT_REPARSE
+			} else {
+				0
+			},
 		),
+	};
+	let object = OBJECT_ATTRIBUTES {
+		Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+		RootDirectory: parent.as_raw_handle(),
+		ObjectName: &mut name,
+		Attributes: object_flags,
+		SecurityDescriptor: descriptor.map_or(ptr::null(), |descriptor| {
+			descriptor.as_ptr().cast_const().cast()
+		}),
+		SecurityQualityOfService: ptr::null_mut(),
 	};
 	let options = flags | FILE_SYNCHRONOUS_IO_NONALERT;
 	let mut handle: HANDLE = ptr::null_mut();
