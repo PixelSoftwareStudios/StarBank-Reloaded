@@ -90,6 +90,8 @@ After that qualification, the 121 unchanged source files and four dedicated veri
 
 Ten locked/offline graph checks passed across Linux x64/arm64, macOS x64/arm64 and Windows MSVC, in both default and explicit desktop feature modes. Linux has registry GTK/GLib and no RFD; macOS/Windows have registry RFD with only `common-controls-v6` and no GTK/GLib. The revised source checker passed strict Clippy, all five unit cases and the complete 346-file scan. Formatting, Actionlint and documentation/archive validation passed with all 41 original Go files intact.
 
+The final retirement commit `3289956` then passed all fifteen CI jobs independently of the candidate run: source/docs/audit, native Windows qualification, both installed Linux architectures, all four Linux resource branches, the browser matrix and unsigned packages. The final source job scanned 480 registry dependencies against 1,592 advisories with only the existing Chrono warning; no retired source-integrity step or advisory exception remains. [Final retirement qualification](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46615804802)
+
 ### Previous GLib 0.18 graph and evidence
 
 Before this candidate, the locked Linux desktop graph reached GLib 0.18.5 through Tauri's GTK 3/WebKitGTK dependencies. The checked macOS, Windows, CLI and WASM graphs did not use that library. No compatible official 0.18 release contains the fix. Updating only the GLib registry version cannot satisfy that GTK dependency graph. [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2024-0429.html) · [Official fix](https://github.com/gtk-rs/gtk-rs-core/commit/b5a4071e439bef2b5eea76c3aa25e5ae84839e34) · [Backport discussion](https://github.com/gtk-rs/gtk-rs-core/pull/1991)
