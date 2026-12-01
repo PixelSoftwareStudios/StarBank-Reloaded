@@ -2,7 +2,7 @@ use std::path::Path;
 
 use super::{NativeBackupCatalog, NativeBackupError, PreparedRestore, managed_scope};
 use crate::{
-	BackupDirectory, BackupPlacement, BackupRecord, BankSource, FileSnapshot,
+	BackupDirectory, BackupPlacement, BackupRecord, BankSource, FileSnapshot, StorageError,
 	backup_metadata::{Metadata, backup_directory, sidecar_path},
 	backup_storage::NativeStorage,
 };
@@ -89,7 +89,14 @@ pub(super) fn read_verified_snapshot(
 	{
 		return Err(NativeBackupError::MetadataMismatch);
 	}
-	let selected = storage.read_file(backup, integrity.byte_length)?;
+	// Exceeding the recorded exact length is an integrity mismatch.
+	let selected =
+		storage
+			.read_file(backup, integrity.byte_length)
+			.map_err(|error| match error {
+				StorageError::TooLarge { .. } => NativeBackupError::MetadataMismatch,
+				other => other.into(),
+			})?;
 	if selected.fingerprint().sha256() != &integrity.sha256
 		|| selected.bytes().len() != integrity.byte_length
 	{

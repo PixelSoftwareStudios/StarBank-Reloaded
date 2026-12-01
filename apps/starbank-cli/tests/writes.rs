@@ -327,6 +327,59 @@ fn backup_restore_previews_exact_bytes_and_preserves_reversal_on_commit() {
 }
 
 #[test]
+fn restore_rejects_corrupt_backup_lengths_without_writing() {
+	let fixture = Fixture::new();
+	let bank = fixture.write("Live.sc2bank", SOURCE);
+	let created = command()
+		.args(["backup", "create"])
+		.arg(&bank)
+		.arg("--json")
+		.output()
+		.expect("create historical backup");
+	let created = json(&created, 0);
+	let backup = Path::new(
+		created["result"]["path"]["display"]
+			.as_str()
+			.expect("backup path"),
+	);
+	let sidecar = backup.with_extension("bak.json");
+	let metadata = fs::read(&sidecar).expect("read original sidecar");
+	let current = SOURCE.replace("00065", "00071");
+	fs::write(&bank, &current).expect("modify synthetic live bank");
+	let expected_current = digest(&bank);
+	let names = file_names(&fixture.path);
+
+	for (case, damaged) in [
+		("same length", SOURCE.replace("00065", "00069")),
+		("shorter", SOURCE.replace("00065", "65")),
+		("one extra byte", format!("{SOURCE}\n")),
+	] {
+		fs::write(backup, &damaged).expect("change backup without updating its sidecar");
+		for dry_run in [true, false] {
+			let mut restore = command();
+			restore
+				.args(["backup", "restore"])
+				.arg(&bank)
+				.arg(backup)
+				.args(["--expected-current-sha256", &expected_current, "--json"]);
+			if dry_run {
+				restore.arg("--dry-run");
+			}
+			let output = restore.output().expect("reject damaged backup");
+			assert_eq!(
+				json(&output, 3)["error"]["code"],
+				"invalid_backup",
+				"{case}, dry-run={dry_run}"
+			);
+			assert_eq!(file_names(&fixture.path), names, "no reversal or stage");
+			assert_eq!(fs::read(&bank).expect("read live"), current.as_bytes());
+			assert_eq!(fs::read(backup).expect("read backup"), damaged.as_bytes());
+			assert_eq!(fs::read(&sidecar).expect("read sidecar"), metadata);
+		}
+	}
+}
+
+#[test]
 fn structural_patch_targets_original_occurrences_after_projected_order_changes() {
 	let fixture = Fixture::new();
 	let source = fixture.write("Source.sc2bank", SOURCE);

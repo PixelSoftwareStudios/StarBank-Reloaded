@@ -27,6 +27,8 @@ Adjacent snapshots use a UTC timestamp and a collision suffix when needed. The J
 
 Pass the preview's `after_sha256` or a verified backup entry's `sha256` as `--expected-backup-sha256` to apply the reviewed bytes. A mismatch returns `backup_changed` with exit status 5 before creating a reversal. In these commands, `LIVE_SHA` is the inspected live digest and `BACKUP_SHA` is the digest from the preview.
 
+A snapshot whose length or digest differs from its sidecar returns `invalid_backup` (3), including a snapshot that has grown beyond its recorded length. Preview and apply refuse before creating a reversal or changing the live bank.
+
 ```sh
 starbank backup restore sample.sc2bank sample_20260901_120000.sc2bank.bak \
   --expected-current-sha256 "$LIVE_SHA" --dry-run --json
