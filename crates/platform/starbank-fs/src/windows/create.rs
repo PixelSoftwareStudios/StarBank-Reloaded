@@ -54,12 +54,21 @@ pub(super) fn commit_guarded_candidate(
 	max_bytes: usize,
 	guard: &super::WindowsSourceReadGuard,
 ) -> CommitOutcome {
+	commit_bound_candidate(path, bytes, max_bytes, guard.parent_identity())
+}
+
+pub(super) fn commit_bound_candidate(
+	path: &Path,
+	bytes: &[u8],
+	max_bytes: usize,
+	expected_parent: super::Identity,
+) -> CommitOutcome {
 	let outcome = (|| {
 		if bytes.len() > max_bytes {
 			return Err(StorageError::TooLarge { max_bytes });
 		}
 		let scope = Scope::open(path)?;
-		if scope.directory.identity != guard.parent_identity() {
+		if scope.directory.identity != expected_parent {
 			return Err(StorageError::Conflict);
 		}
 		try_create_scoped(&scope, bytes, max_bytes, |_| Ok(()))
@@ -136,13 +145,13 @@ fn try_create_scoped(
 				if own != observed {
 					return Err(StorageError::Conflict);
 				}
-				// A restrictive snapshot prevents data/delete changes while classifying the
-				// independent occupant. Equal bytes with a different ID remain a collision.
-				let occupant = super::read_snapshot(&scope.path, max_bytes)?;
-				if occupant.fingerprint().windows.directory != scope.directory.identity
-					|| occupant.fingerprint().windows.file.identity == observed.identity
-					|| occupant.fingerprint().windows.file.identity.volume
-						!= observed.identity.volume
+				// Pin the independent occupant through classification without reading its
+				// payload. Its size and contents do not establish whether our stage published.
+				let occupant = scope.directory.open_file(&scope.name)?;
+				let occupied = Observation::read(&occupant)?;
+				if occupied.identity == observed.identity
+					|| occupied.identity.volume != observed.identity.volume
+					|| Observation::read(&occupant)? != occupied
 				{
 					return Err(StorageError::Conflict);
 				}

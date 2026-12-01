@@ -284,6 +284,38 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::default_backup_directory_tests::local_ntfs_default_backup_directory_refuses_unsafe_and_denied_profiles)'
+      - name: Qualify private Windows default backup files
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::default_backup_directory_tests::files::local_ntfs_default_backup_private_files_verify_limits_and_collisions)'
+      - name: Qualify Windows default backup leaf refusals
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::default_backup_directory_tests::files::local_ntfs_default_backup_files_refuse_unsafe_leaves_and_hardlinks)'
+      - name: Qualify Windows default backup directory listings
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::default_backup_directory_tests::files::local_ntfs_default_backup_entries_are_raw_independent_and_not_file_admission)'
+      - name: Qualify Windows default backup reparse refusal
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::default_backup_directory_tests::files::local_ntfs_default_backup_file_reads_refuse_reparse_targets)'
 
   wasm:
     name: Pure Rust on wasm32

@@ -28,6 +28,8 @@ use super::{
 };
 use crate::StorageError;
 
+mod files;
+
 pub(super) const BACKUPS_DIRECTORY: &str = "Backups";
 const DIRECTORY_FLAGS: u32 = FILE_FLAG_BACKUP_SEMANTICS | NO_REPARSE_OR_RECALL;
 const DIRECTORY_SHARING: u32 = FILE_SHARE_READ | FILE_SHARE_WRITE;

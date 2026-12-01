@@ -229,6 +229,21 @@ fn collisions_preserve_an_independent_occupant(
 		assert_eq!(after.bytes(), payload);
 		assert_names(&root, &[spelling])?;
 	}
+	// An empty candidate's zero-byte budget must not inspect the occupied payload.
+	let (_directory, root) = fixture(fixture_root)?;
+	let occupied = root.join(TARGET);
+	fs::write(&occupied, OCCUPANT)?;
+	let before = super::super::read_snapshot(&occupied, MAX_BYTES)?;
+	let result = commit(&occupied, &[], CommitIntent::CreateNew, 0);
+	assert!(
+		matches!(result, CommitOutcome::RejectedUnchanged(ref error)
+			if error.kind() == io::ErrorKind::AlreadyExists),
+		"empty collision: {result:?}"
+	);
+	let after = super::super::read_snapshot(&occupied, MAX_BYTES)?;
+	assert_eq!(after.fingerprint(), before.fingerprint());
+	assert_eq!(after.bytes(), OCCUPANT);
+	assert_names(&root, &[TARGET])?;
 	Ok(())
 }
 fn postpublication_metadata_change_is_uncertain(

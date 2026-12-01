@@ -8,6 +8,8 @@
 //! profiles fail without copied bank files or privilege/policy changes. Successful
 //! native flush qualification is observed; no synthetic flush failure is claimed.
 
+#[path = "tests/files.rs"]
+mod files;
 #[path = "tests/special_profiles.rs"]
 mod special_profiles;
 
