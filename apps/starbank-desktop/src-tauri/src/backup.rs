@@ -31,8 +31,8 @@ pub(crate) mod restore;
 #[cfg(windows)]
 mod windows_history;
 
-// Windows browsing stays off until its native adjacent-history qualification passes.
-const WINDOWS_ADJACENT_HISTORY_QUALIFIED: bool = false;
+// Qualified adjacent history does not enable managed backups or replacement.
+const WINDOWS_ADJACENT_HISTORY_QUALIFIED: bool = true;
 
 #[tauri::command]
 pub(crate) fn can_browse_bank_backups() -> bool {

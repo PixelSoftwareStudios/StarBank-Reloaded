@@ -12,6 +12,14 @@ const LIVE_XML: &str =
 	"<Bank><Section name='Player'><Key name='Gold'><Value int='007'/></Key></Section></Bank>\r\n";
 const STREAM_BYTES: &[u8] = b"preserved synthetic source named stream";
 
+#[test]
+fn qualified_history_keeps_other_storage_capabilities_separate() {
+	assert!(crate::backup::can_browse_bank_backups());
+	assert!(crate::export::can_create_bank_copy());
+	assert!(!crate::export::can_export_bank());
+	assert!(starbank_fs::check_replace_scope(Path::new(r"C:\PolicyOnly.SC2Bank")).is_err());
+}
+
 fn utf16(text: &str) -> Vec<u8> {
 	std::iter::once(0xfeff)
 		.chain(text.encode_utf16())
