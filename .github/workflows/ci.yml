@@ -278,7 +278,39 @@ jobs:
           pnpm --filter starbank-desktop run build:webview
           pnpm --filter starbank-web test:desktop-renderer
       - name: Test the production web app offline
-        run: pnpm --filter starbank-web test:browser
+        shell: bash
+        run: |
+          diagnostic_directory=$(mktemp -d "$RUNNER_TEMP/starbank-browser.XXXXXXXX")
+          trap 'rm -rf -- "$diagnostic_directory"' EXIT
+          snapshot_memory() {
+            printf 'Runner cgroup memory.events (correlation only):\n'
+            if [[ -r /sys/fs/cgroup/memory.events ]]; then
+              head -c 4096 /sys/fs/cgroup/memory.events
+            else
+              printf 'Unavailable\n'
+            fi
+            printf 'Runner MemAvailable and SwapFree (correlation only):\n'
+            if [[ -r /proc/meminfo ]]; then
+              awk '/^(MemAvailable|SwapFree):/ { print }' /proc/meminfo | head -c 4096
+            else
+              printf 'Unavailable\n'
+            fi
+          }
+          snapshot_memory > "$diagnostic_directory/memory-before" || true
+          if DEBUG=pw:browser pnpm --filter starbank-web test:browser \
+            2> "$diagnostic_directory/browser-stderr"; then
+            exit 0
+          else
+            browser_status=$?
+            printf 'Production browser command failed with exit status %s.\n' "$browser_status" >&2
+            printf 'Last 16 KiB of Playwright browser runtime stderr:\n' >&2
+            tail -c 16384 "$diagnostic_directory/browser-stderr" >&2 || true
+            printf '\nMemory snapshot before the command:\n' >&2
+            cat "$diagnostic_directory/memory-before" >&2 || true
+            printf '\nMemory snapshot after the command:\n' >&2
+            snapshot_memory >&2 || true
+            exit "$browser_status"
+          fi
       - name: Test the breadcrumb layout and keyboard navigation
         run: pnpm --filter starbank-web exec node test/breadcrumbs.mjs chromium firefox webkit
 
