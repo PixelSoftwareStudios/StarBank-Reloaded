@@ -25,10 +25,6 @@ members = [
 resolver = "3"
 exclude = ["third_party/glib"]
 
-[patch.crates-io]
-# Exact GLib 0.18.5 source with the upstream RUSTSEC-2024-0429 fix.
-glib = { path = "third_party/glib" }
-
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
@@ -50,7 +46,7 @@ wasm-bindgen = "=0.2.129"
 windows-sys = "=0.61.2"
 
 # Native Linux interface
-gtk = "=0.18.2"
+gtk = "=0.19.0"
 
 # Versioned command and settings models
 serde = { version = "=1.0.229", features = ["derive"] }
