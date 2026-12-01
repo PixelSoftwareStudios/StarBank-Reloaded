@@ -348,6 +348,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=backup_presence::guarded::default_tests::local_ntfs_guarded_default_presence_shares_budget_without_payload_reads)'
+      - name: Qualify Windows default backup pair process interruption
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::backup_pair_qualification::local_ntfs_default_backup_pair_process_death_preserves_artifacts_and_unique_retry)'
 
   wasm:
     name: Pure Rust on wasm32

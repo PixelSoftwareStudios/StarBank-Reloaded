@@ -482,6 +482,8 @@ unsafe fn query<T: Default>(
 pub(crate) mod rename_qualification;
 
 #[cfg(test)]
+mod backup_pair_qualification;
+#[cfg(test)]
 mod process_test_io;
 
 #[cfg(test)]
