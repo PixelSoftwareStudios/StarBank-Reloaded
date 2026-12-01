@@ -21,6 +21,7 @@ Depends on: 01.
 - [x] Pass all 11 hosted CI jobs at `e4385da`, including the Linux arm64 desktop leg, both advisory checks and the previously failing Windows probes. [Hosted evidence](verification/IMPLEMENTATION.md#hosted-ci-at-e4385da)
 - [x] Fix the pinned RFD GTK native-chooser reference leak and qualify repeated async picker teardown. [Checked backport](verification/DEPENDENCIES.md#gtk-native-chooser-reference-backport)
 - [x] Release the separate GTK filename/list allocations while preserving existing UTF-8 path behavior; verify real-function ownership tests and installed dialog regressions on Linux x64 and arm64. [Ownership evidence](verification/DEPENDENCIES.md#gtk-filename-and-list-ownership)
+- [x] Retire the RFD and GLib source forks after native dialog/application qualification; qualify maintained registry GTK/GLib on both Linux architectures with the coordinated Tauri update at `c6089bf`. Keep the existing CLI to avoid unrelated media bundling. [Upstream replacement](verification/DEPENDENCIES.md#qualified-upstream-replacement)
 - [ ] Complete production dependency and capability qualification for REQ-ENG-01, REQ-ENG-02 and REQ-SCOPE-01. Verify later revisions in their own hosted runs.
 - [ ] Add crate-local tests/appropriate verification, run applicable gates, record commands, unresolved issues and atomic Conventional Commit(s).
 

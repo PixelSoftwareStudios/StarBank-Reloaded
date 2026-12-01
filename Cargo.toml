@@ -23,7 +23,6 @@ members = [
     "crates/platform/starbank-instance",
 ]
 resolver = "3"
-exclude = ["third_party/glib"]
 
 [workspace.package]
 version = "0.1.0"
