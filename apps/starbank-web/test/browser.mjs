@@ -18,7 +18,7 @@ import { verifyOpenReadFailure } from "./open-read-failure.mjs";
 import { verifyAcceptedOpenRecovery } from "./open-recovery.mjs";
 import { verifyRawSyntaxDiagnostics } from "./raw-syntax-diagnostics.mjs";
 import { verifyRemovedOccurrenceRevertBrowser } from "./removed-occurrence-revert.mjs";
-import { verifySaveMenu } from "./save-menu.mjs";
+import { observeBrowserPhases, verifySaveMenu } from "./save-menu.mjs";
 import { verifySimpleDraftRecovery } from "./simple-draft-recovery.mjs";
 import { verifySnapshotRefresh } from "./snapshot-refresh.mjs";
 import { verifyStructureDraftClose } from "./structure-draft-close.mjs";
@@ -29,11 +29,6 @@ const playwright = await import(
   process.env.STARBANK_TEST_PLAYWRIGHT_MODULE ?? "playwright"
 );
 const supported = ["chromium", "firefox", "webkit"];
-const engines = process.argv.slice(2);
-assert(
-  engines.every((engine) => supported.includes(engine)),
-  "Unknown browser requested",
-);
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const documentName = "Synthetic.SC2Bank";
@@ -51,7 +46,7 @@ const contentTypes = {
 };
 const mountPath = "/starbank/";
 
-async function startServer() {
+export async function startServer() {
   const [rule, ...headerLines] = (
     await readFile(join(dist, "_headers"), "utf8")
   )
@@ -113,7 +108,7 @@ async function startServer() {
   };
 }
 
-function bankPicker(page) {
+export function bankPicker(page) {
   const fileInput = page.getByLabel("Bank file", { exact: true });
   return async (fileName, xml) => {
     await page.waitForFunction(() => {
@@ -162,7 +157,7 @@ async function downloadOpeningBackup(page, expected) {
     .waitFor();
 }
 
-async function verifyPreferences(page) {
+export async function verifyPreferences(page) {
   await page.getByRole("button", { name: "More…" }).click();
   const settings = page.getByRole("region", { name: "Settings" });
   const back = settings.getByRole("button", { name: "Back to editor" });
@@ -508,8 +503,11 @@ async function verifyRawViewPosition(page) {
 async function verify(name) {
   const browser = await playwright[name].launch({ timeout: 15_000 });
   const server = await startServer();
+  let phases;
   try {
     const context = await browser.newContext({ acceptDownloads: true });
+    phases = observeBrowserPhases(browser, context, `${name}: full workflow`);
+    phases.phase("full workflow: main context created");
     await simulateUnavailableBank(context);
     await context.addInitScript(() => {
       const BrowserWorker = globalThis.Worker;
@@ -581,7 +579,9 @@ async function verify(name) {
     await verifyDropImport(context, server.url, viewport);
     await verifySnapshotRefresh(browser, server.url, bankPicker, viewport);
     await verifyDiffContext(browser, server.url, bankPicker);
+    phases.phase("full workflow: manual resign start");
     await verifyManualResign(browser, server.url, bankPicker);
+    phases.phase("full workflow: manual resign complete");
     await verifyRemovedOccurrenceRevertBrowser(browser, server.url, bankPicker);
     await verifyNumericCaret(browser, server.url, bankPicker);
     await verifySimpleDraftRecovery(browser, server.url, bankPicker, viewport);
@@ -607,6 +607,7 @@ async function verify(name) {
     }
 
     const windowedPage = await context.newPage();
+    phases.phase("full workflow: windowed table start");
     try {
       await windowedPage.setViewportSize(viewport);
       await windowedPage.goto(server.url);
@@ -622,6 +623,7 @@ async function verify(name) {
     }
 
     const rawPositionPage = await context.newPage();
+    phases.phase("full workflow: windowed table complete; Raw position start");
     try {
       await rawPositionPage.setViewportSize({ width: 850, height: 500 });
       await rawPositionPage.goto(server.url);
@@ -635,9 +637,11 @@ async function verify(name) {
     }
 
     const page = await context.newPage();
+    phases.phase("full workflow: main page created");
     await page.goto(server.url);
     await page.getByRole("button", { name: "Open Bank…" }).waitFor();
     await verifyPreferences(page);
+    phases.phase("full workflow: main preferences complete");
     assert(
       server.requests.some(([, path]) => path.endsWith(".wasm")),
       `${name}: WASM was not fetched`,
@@ -646,8 +650,11 @@ async function verify(name) {
     const assetRequests = requests.length;
 
     const chooseBank = bankPicker(page);
+    phases.phase("full workflow: local-library pickers start");
     await verifyLocalImports(page, initial);
+    phases.phase("full workflow: local-library pickers complete");
     await chooseBank(documentName, initial);
+    phases.phase("full workflow: main bank selected");
     const value = page.getByRole("textbox", { name: "Gold · Value value" });
     await value.waitFor();
     assert.equal(await value.inputValue(), "001");
@@ -671,6 +678,7 @@ async function verify(name) {
     await section.locator(".editor-section-dirty").waitFor();
     assert.equal(await value.inputValue(), "1,000,000");
     await downloadOpeningBackup(page, initial);
+    phases.phase("full workflow: edited download and opening backup complete");
 
     await page.getByRole("tab", { name: "Raw View" }).click();
     const raw = page.locator(".cm-content");
@@ -730,6 +738,7 @@ async function verify(name) {
     await rawDecision.waitFor({ state: "hidden" });
     await value.waitFor();
     assert.equal(await value.inputValue(), "1,000,000");
+    phases.phase("full workflow: invalid Raw recovery complete");
 
     await rawTab.click();
     await raw.filter({ hasText: "<!-- synthetic -->" }).waitFor();
@@ -759,6 +768,7 @@ async function verify(name) {
     await raw.filter({ hasText: "<!-- raw draft applied -->" }).waitFor();
 
     let dialog = await downloadCopy(page, rawEdited, "Meta+s");
+    phases.phase("full workflow: Raw unsigned downloads complete");
     await dialog.getByRole("button", { name: "Back" }).click();
     await dialog.getByLabel("Re-sign this copy").check();
     await dialog.getByLabel("Map author handle").fill("1-S2-1-999");
@@ -779,8 +789,13 @@ async function verify(name) {
     await page.keyboard.press("Escape");
 
     await raw.press("ControlOrMeta+a");
+    phases.phase(
+      "full workflow: signed download complete; final Raw draft start",
+    );
     await page.keyboard.insertText(rawExported);
-    await verifySaveMenu(page);
+    phases.phase("full workflow: final Raw draft entered");
+    await verifySaveMenu(page, phases.phase);
+    phases.phase("full workflow: save menu returned");
     dialog = page.getByRole("dialog", { name: "Copy bank XML" });
     const clipboard = await dialog.getByLabel("Prepared bank XML").inputValue();
     assert.equal(
@@ -892,12 +907,25 @@ async function verify(name) {
     console.log(
       `${name} ${browser.version()} passed offline single, multiple and folder import, table/XML edits, undo/redo, exact, signed, and opening backup downloads, clipboard fallback, structural editing and reverts, Simple profile previews, guarded file switching, keyboard-accessible recovery, and persisted settings`,
     );
+  } catch (error) {
+    phases?.failure(error);
+    throw error;
   } finally {
+    phases?.dispose();
     await server.stop();
     await browser.close();
   }
 }
 
-for (const engine of engines.length ? engines : supported) {
-  await verify(engine);
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  const engines = process.argv.slice(2);
+  assert(
+    engines.every((engine) => supported.includes(engine)),
+    "Unknown browser requested",
+  );
+  for (const engine of engines.length ? engines : supported)
+    await verify(engine);
 }
