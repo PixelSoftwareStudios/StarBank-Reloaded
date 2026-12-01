@@ -34,8 +34,8 @@ mod windows_history;
 // Qualified adjacent history does not enable managed backups or replacement.
 const WINDOWS_ADJACENT_HISTORY_QUALIFIED: bool = true;
 
-// Enable only after the default-folder desktop acceptance cases pass on NTFS.
-const WINDOWS_DEFAULT_MANAGED_BACKUPS_QUALIFIED: bool = false;
+// Explicit default-folder batches, history and copy export passed native NTFS acceptance.
+const WINDOWS_DEFAULT_MANAGED_BACKUPS_QUALIFIED: bool = true;
 
 pub(crate) const fn windows_default_managed_backups_qualified() -> bool {
 	cfg!(windows) && WINDOWS_DEFAULT_MANAGED_BACKUPS_QUALIFIED

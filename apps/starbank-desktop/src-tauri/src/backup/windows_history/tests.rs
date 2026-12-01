@@ -16,6 +16,12 @@ const STREAM_BYTES: &[u8] = b"preserved synthetic source named stream";
 
 #[test]
 fn qualified_history_keeps_other_storage_capabilities_separate() {
+	assert!(crate::backup::windows_default_managed_backups_qualified());
+	assert_eq!(
+		serde_json::to_value(crate::batch_backup::batch_backup_capability())
+			.expect("shipping manual-backup capability"),
+		"adjacent_and_default_managed"
+	);
 	assert!(crate::backup::can_browse_bank_backups());
 	assert!(crate::export::can_create_bank_copy());
 	assert!(!crate::export::can_export_bank());

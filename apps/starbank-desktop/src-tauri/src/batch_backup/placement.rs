@@ -85,10 +85,8 @@ mod tests {
 	fn shipping_capability_preserves_each_platform_placement_scope() {
 		let expected = if cfg!(any(target_os = "macos", target_os = "linux")) {
 			"managed_and_adjacent"
-		} else if crate::backup::windows_default_managed_backups_qualified() {
-			"adjacent_and_default_managed"
 		} else if cfg!(windows) {
-			"adjacent_only"
+			"adjacent_and_default_managed"
 		} else {
 			"unavailable"
 		};
