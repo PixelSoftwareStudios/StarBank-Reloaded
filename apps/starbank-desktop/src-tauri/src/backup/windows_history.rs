@@ -1,9 +1,12 @@
-//! Windows adjacent history is read under a newly admitted held source each phase.
+//! Windows backup history reads are bound to a newly admitted held source.
 
 use std::path::Path;
 
 use sc2bank::{Limits, parse};
-use starbank_fs::{BackupVerification, WindowsSourceReadGuard, backup_source};
+use starbank_fs::{
+	BackupHealth, BackupVerification, BankSource, NativeBackupCatalog,
+	WindowsDefaultBackupDirectory, WindowsSourceReadGuard, backup_source,
+};
 
 use super::{
 	BackupChoices, BackupHistoryScope, LoadedBackups, Location, SelectedBackup, adopt_history,
@@ -18,7 +21,18 @@ use crate::{
 	selection::bank_name,
 };
 
-fn hold_source(
+pub(super) enum DefaultHistory<'a> {
+	Excluded,
+	Unavailable,
+	AppData(&'a Path),
+}
+
+struct LocationHistory {
+	entries: Vec<(SelectedBackup, BackupHealth)>,
+	rejected_metadata: usize,
+}
+
+pub(super) fn hold_source(
 	session: &DesktopSession,
 	target: &ActiveTarget,
 	inventory: &InventoryService,
@@ -37,38 +51,108 @@ pub(super) fn list(
 	session: &mut DesktopSession,
 	target: &ActiveTarget,
 	inventory: &InventoryService,
+	default: DefaultHistory<'_>,
 ) -> Result<BackupChoices, CommandError> {
 	let guard = hold_source(session, target, inventory)?;
 	let (selected, revision) = session.selected_for(target)?;
 	let source = backup_source(&selected.path).map_err(write_rejected)?;
+	let adjacent = load_adjacent(&source, &guard);
+	let (scope, adjacent, managed) = match default {
+		DefaultHistory::Excluded => (BackupHistoryScope::AdjacentOnly, Ok(adjacent?), Ok(None)),
+		DefaultHistory::Unavailable => (
+			BackupHistoryScope::AdjacentAndDefaultManaged,
+			adjacent,
+			Err(CommandError::Unavailable),
+		),
+		DefaultHistory::AppData(path) => (
+			BackupHistoryScope::AdjacentAndDefaultManaged,
+			adjacent,
+			load_default(&source, &guard, path),
+		),
+	};
+	let mut loaded = LoadedBackups {
+		scope,
+		entries: Vec::new(),
+		rejected_metadata: 0,
+		unavailable_locations: 0,
+	};
+	for result in [adjacent.map(Some), managed] {
+		match result {
+			Ok(Some(history)) => {
+				loaded.entries.extend(history.entries);
+				loaded.rejected_metadata += history.rejected_metadata;
+			}
+			Ok(None) => {}
+			Err(_) => loaded.unavailable_locations += 1,
+		}
+	}
+	loaded.entries.sort_unstable_by(|(left, _), (right, _)| {
+		let left = &left.record;
+		let right = &right.record;
+		(right.timestamp(), right.sequence(), right.id()).cmp(&(
+			left.timestamp(),
+			left.sequence(),
+			left.id(),
+		))
+	});
+	adopt_history(session, target, revision, loaded)
+}
+
+fn load_adjacent(
+	source: &BankSource,
+	guard: &WindowsSourceReadGuard,
+) -> Result<LocationHistory, CommandError> {
 	let mut catalog = fresh_catalog()?;
 	let rejected_metadata = catalog
-		.load_guarded_adjacent(&source, &guard, BackupVerification::Verify)
+		.load_guarded_adjacent(source, guard, BackupVerification::Verify)
 		.map_err(write_rejected)?;
-	let entries = catalog
-		.history(&source)
+	Ok(LocationHistory {
+		entries: selected_records(&catalog, source, || Location::Adjacent),
+		rejected_metadata,
+	})
+}
+
+fn load_default(
+	source: &BankSource,
+	guard: &WindowsSourceReadGuard,
+	host_app_data: &Path,
+) -> Result<Option<LocationHistory>, CommandError> {
+	let Some(directory) =
+		WindowsDefaultBackupDirectory::open_existing(host_app_data).map_err(write_rejected)?
+	else {
+		return Ok(None);
+	};
+	let mut catalog = fresh_catalog()?;
+	let rejected_metadata = catalog
+		.load_guarded_default(source, guard, &directory, BackupVerification::Verify)
+		.map_err(write_rejected)?;
+	let directory_id = directory.identity();
+	Ok(Some(LocationHistory {
+		entries: selected_records(&catalog, source, || Location::WindowsDefaultManaged {
+			directory_id,
+		}),
+		rejected_metadata,
+	}))
+}
+
+fn selected_records(
+	catalog: &NativeBackupCatalog,
+	source: &BankSource,
+	location: impl Fn() -> Location,
+) -> Vec<(SelectedBackup, BackupHealth)> {
+	catalog
+		.history(source)
 		.into_iter()
 		.map(|(record, health)| {
 			(
 				SelectedBackup {
 					record: record.clone(),
-					location: Location::Adjacent,
+					location: location(),
 				},
 				health,
 			)
 		})
-		.collect();
-	adopt_history(
-		session,
-		target,
-		revision,
-		LoadedBackups {
-			scope: BackupHistoryScope::AdjacentOnly,
-			entries,
-			rejected_metadata,
-			unavailable_locations: 0,
-		},
-	)
+		.collect()
 }
 
 /// Preflight owns its guard locally; no source handle crosses the native picker.

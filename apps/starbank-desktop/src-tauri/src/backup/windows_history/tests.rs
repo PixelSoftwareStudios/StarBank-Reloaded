@@ -2,8 +2,10 @@ use super::*;
 use crate::backup::take_backup;
 use serde_json::{Value, json};
 use starbank_editor::PROTOCOL_VERSION;
-use starbank_fs::{NativeBackupCatalog, read_snapshot};
+use starbank_fs::read_snapshot;
 use std::{fs, io, num::NonZeroUsize, path::PathBuf};
+
+mod default_managed;
 
 const MAX_BYTES: usize = 4_096;
 const ORIGINAL_XML: &str =
@@ -114,7 +116,12 @@ impl Fixture {
 	}
 	fn choose(&mut self) -> io::Result<(ActiveTarget, SelectedBackup)> {
 		let target = self.target();
-		let listed = app_result(list(&mut self.session, &target, &self.inventory))?;
+		let listed = app_result(list(
+			&mut self.session,
+			&target,
+			&self.inventory,
+			DefaultHistory::Excluded,
+		))?;
 		assert_eq!(listed.records.len(), 1);
 		assert_eq!(listed.rejected_metadata, 0);
 		assert_eq!(listed.unavailable_locations, 0);

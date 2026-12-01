@@ -1,5 +1,14 @@
 use super::*;
 
+#[cfg(windows)]
+#[test]
+fn manual_default_backups_do_not_enable_backup_preferences() {
+	assert!(matches!(
+		available(),
+		Err(BackupPreferencesIssue::Unavailable)
+	));
+}
+
 #[test]
 fn older_installations_start_with_the_app_location_and_keep_all() {
 	let preferences = BackupPreferences::decode(None).expect("default preferences");

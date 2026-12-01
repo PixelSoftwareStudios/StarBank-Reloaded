@@ -62,6 +62,8 @@ enum BackupHistoryScope {
 	AllAuthorized,
 	#[cfg(windows)]
 	AdjacentOnly,
+	#[cfg(windows)]
+	AdjacentAndDefaultManaged,
 }
 
 #[derive(Serialize)]
@@ -77,7 +79,6 @@ struct BackupChoice {
 #[serde(rename_all = "snake_case")]
 enum BackupPlacementLabel {
 	Adjacent,
-	#[cfg(not(windows))]
 	Managed,
 }
 
@@ -85,6 +86,10 @@ enum Location {
 	Adjacent,
 	#[cfg(not(windows))]
 	Managed(ManagedBackupFolder),
+	#[cfg(windows)]
+	WindowsDefaultManaged {
+		directory_id: starbank_fs::WindowsDirectoryIdentity,
+	},
 }
 
 #[derive(Serialize)]
@@ -109,8 +114,11 @@ struct SelectedBackup {
 }
 
 impl SelectedBackup {
-	fn placement(&self, catalog: &mut NativeBackupCatalog) -> BackupPlacement<'_> {
-		match &self.location {
+	fn placement(
+		&self,
+		catalog: &mut NativeBackupCatalog,
+	) -> Result<BackupPlacement<'_>, CommandError> {
+		Ok(match &self.location {
 			Location::Adjacent => {
 				catalog.set_managed_directory(None);
 				BackupPlacement::Adjacent
@@ -120,7 +128,9 @@ impl SelectedBackup {
 				folder.authorize(catalog);
 				BackupPlacement::Managed(folder.path())
 			}
-		}
+			#[cfg(windows)]
+			Location::WindowsDefaultManaged { .. } => return Err(CommandError::Unavailable),
+		})
 	}
 }
 
@@ -216,10 +226,18 @@ fn list_backups(app: &AppHandle, target: &ActiveTarget) -> Result<BackupChoices,
 	let mut session = state.engine.lock().map_err(|_| CommandError::Unavailable)?;
 	#[cfg(windows)]
 	{
+		let app_data =
+			windows_default_managed_backups_qualified().then(|| app.path().app_data_dir());
+		let default = match &app_data {
+			None => windows_history::DefaultHistory::Excluded,
+			Some(Ok(path)) => windows_history::DefaultHistory::AppData(path),
+			Some(Err(_)) => windows_history::DefaultHistory::Unavailable,
+		};
 		windows_history::list(
 			&mut session,
 			target,
 			&app.state::<crate::inventory::InventoryService>(),
+			default,
 		)
 	}
 	#[cfg(not(windows))]
@@ -313,6 +331,8 @@ fn adopt_history(
 			Location::Adjacent => BackupPlacementLabel::Adjacent,
 			#[cfg(not(windows))]
 			Location::Managed(_) => BackupPlacementLabel::Managed,
+			#[cfg(windows)]
+			Location::WindowsDefaultManaged { .. } => BackupPlacementLabel::Managed,
 		};
 		records.push(BackupChoice {
 			id: selections.len(),

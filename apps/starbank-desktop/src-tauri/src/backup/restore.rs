@@ -137,7 +137,7 @@ fn prepare_restore(
 	}
 	let path = selected.path.clone();
 	let mut catalog = fresh_catalog()?;
-	let placement = backup.placement(&mut catalog);
+	let placement = backup.placement(&mut catalog)?;
 	let storage = catalog
 		.prepare_restore(
 			backup.record.source(),
