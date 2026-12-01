@@ -122,123 +122,196 @@ fn local_ntfs_transaction_process_death_before_and_after_commit() -> Result<(), 
 	] {
 		let temporary = tempfile::Builder::new().prefix(ROOT_PREFIX).tempdir()?;
 		let root = prepare_reduced_fixture(&temporary)?;
-		with_reduced_token(move || qualify(&root, phase))?;
+		qualify(&root, phase)?;
 		temporary.close()?;
 	}
 	Ok(())
 }
 
+struct ParentState {
+	fixture: Fixture,
+	root_scope: DirectoryScope,
+	opening: evidence::Artifact,
+	prepared: evidence::Artifact,
+	nonce: Nonce,
+	parent: FileId,
+	source: FileId,
+	phase: Phase,
+}
+type CommittedObservation = Option<(FileSnapshot, MetadataSnapshot)>;
+
 fn qualify(root: &Path, phase: Phase) -> Result<(), Box<dyn Error>> {
-	let fixture = at(
-		"parent seed rich fixture",
-		Fixture::seed(root, SOURCE_DIRECTORY),
-	)?;
-	let root_scope = at("parent open held root", DirectoryScope::open_parent(root))?;
-	let opening = at(
-		"parent opening artifact",
-		evidence::Artifact::create(root, &root_scope, OPENING_ARTIFACT, BEFORE),
-	)?;
-	let prepared = at(
-		"parent prepared artifact",
-		evidence::Artifact::create(root, &root_scope, PREPARED_ARTIFACT, AFTER),
-	)?;
-	let mut nonce = [0; NONCE_BYTES];
-	getrandom::fill(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
-	let source = FileId::from(at(
-		"parent read held source identity",
-		Identity::read(&fixture.target.bridge),
-	)?);
-	let parent = FileId::from(fixture.target.scope.identity);
-	let authorization = Authorization {
-		kind: MarkerKind::StarbankSyntheticTransactionV1,
-		nonce,
-		phase,
-		parent,
-		source,
-		original_sha256: Sha256::digest(BEFORE).into(),
-		prepared_sha256: Sha256::digest(AFTER).into(),
-	};
-	let bytes = serde_json::to_vec(&authorization)?;
-	assert!(bytes.len() <= MAX_FRAME_BYTES);
-	let mut marker = at(
-		"parent create marker",
-		std::fs::OpenOptions::new()
-			.write(true)
-			.create_new(true)
-			.open(root.join(MARKER)),
-	)?;
-	at("parent write marker", marker.write_all(&bytes))?;
-	at("parent flush marker", marker.sync_all())?;
-	drop(marker);
+	let state = reduced(|| ParentState::prepare(root, phase))?;
+	// Supervision uses the process token, matching the existing Create process probe.
+	// No source/recovery file reads or writes occur in this supervisor scope.
 	let mut child = at(
 		"parent launch supervised child",
-		Worker::<ReadyFrame>::spawn(root, &nonce, launch()),
+		Worker::<ReadyFrame>::spawn(root, &state.nonce, launch()),
 	)?;
 	let frame = at("parent receive child ready frame", child.ready())?;
-	assert_eq!(frame.nonce, nonce);
-	assert_eq!(frame.phase, phase);
-	assert_eq!(frame.parent, parent);
-	assert_eq!(frame.source, source);
-	let expected = match phase {
-		Phase::WriterClosedUncommitted => BEFORE,
-		Phase::CommittedBeforeStrictRead => AFTER,
-	};
-	assert_eq!(frame.len, expected.len() as u64);
-	assert_eq!(frame.sha256, <[u8; 32]>::from(Sha256::digest(expected)));
-	assert_eq!(
-		fixture.target.snapshot(&fixture.target.bridge)?.bytes(),
-		expected
-	);
-	let committed = match phase {
-		Phase::WriterClosedUncommitted => {
-			evidence::assert_transaction_locked(&fixture.target)?;
-			None
-		}
-		Phase::CommittedBeforeStrictRead => {
-			let observer = fixture.target.scope.open_file(&fixture.target.leaf)?;
-			let snapshot = fixture.target.snapshot(&observer)?;
-			assert_eq!(snapshot.bytes(), AFTER);
-			Some((snapshot, MetadataSnapshot::read(&observer)?))
-		}
-	};
+	let committed = reduced(|| state.observe_before(frame))?;
 	let status = child.terminate()?;
 	assert!(
 		!status.success(),
 		"owned child must die while blocked at its authorized cut"
 	);
-	let (reader, current) = evidence::observe_after_reap(&fixture.target)?;
-	assert_eq!(
-		current.bytes(),
-		expected,
-		"never retry visible partial or wrong bytes"
-	);
-	assert_eq!(FileId::from(Identity::read(&reader)?), source);
-	let current_metadata = MetadataSnapshot::read(&reader)?;
-	match committed {
-		None => {
-			assert_eq!(current.fingerprint(), fixture.opening.fingerprint());
-			assert_eq!(current_metadata, fixture.metadata);
-		}
-		Some((before, metadata)) => {
-			assert_eq!(current.fingerprint(), before.fingerprint());
-			assert_eq!(current_metadata, metadata);
-		}
-	}
-	drop(reader);
-	evidence::assert_data_write_released(&fixture.target)?;
-	let stable = fixture.target.scope.open_file(&fixture.target.leaf)?;
-	assert_eq!(
-		fixture.target.snapshot(&stable)?.fingerprint(),
-		current.fingerprint()
-	);
-	assert_eq!(MetadataSnapshot::read(&stable)?, current_metadata);
-	drop(stable);
-	opening.verify(&root_scope)?;
-	prepared.verify(&root_scope)?;
-	eprintln!(
-		"TxF process cut {phase:?}: killed/reaped, fresh scoped bytes and rich metadata verified, fixture artifact IDs/digests retained; no write retry or power-loss proof"
-	);
+	reduced(move || state.observe_after(committed))?;
 	Ok(())
+}
+
+impl ParentState {
+	fn prepare(root: &Path, phase: Phase) -> Result<Self, Box<dyn Error>> {
+		let fixture = at(
+			"parent seed rich fixture",
+			Fixture::seed(root, SOURCE_DIRECTORY),
+		)?;
+		let root_scope = at("parent open held root", DirectoryScope::open_parent(root))?;
+		let opening = at(
+			"parent opening artifact",
+			evidence::Artifact::create(root, &root_scope, OPENING_ARTIFACT, BEFORE),
+		)?;
+		let prepared = at(
+			"parent prepared artifact",
+			evidence::Artifact::create(root, &root_scope, PREPARED_ARTIFACT, AFTER),
+		)?;
+		let mut nonce = [0; NONCE_BYTES];
+		getrandom::fill(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
+		let source = FileId::from(at(
+			"parent read held source identity",
+			Identity::read(&fixture.target.bridge),
+		)?);
+		let parent = FileId::from(fixture.target.scope.identity);
+		let authorization = Authorization {
+			kind: MarkerKind::StarbankSyntheticTransactionV1,
+			nonce,
+			phase,
+			parent,
+			source,
+			original_sha256: Sha256::digest(BEFORE).into(),
+			prepared_sha256: Sha256::digest(AFTER).into(),
+		};
+		let bytes = serde_json::to_vec(&authorization)?;
+		assert!(bytes.len() <= MAX_FRAME_BYTES);
+		let mut marker = at(
+			"parent create marker",
+			std::fs::OpenOptions::new()
+				.write(true)
+				.create_new(true)
+				.open(root.join(MARKER)),
+		)?;
+		at("parent write marker", marker.write_all(&bytes))?;
+		at("parent flush marker", marker.sync_all())?;
+		drop(marker);
+		Ok(Self {
+			fixture,
+			root_scope,
+			opening,
+			prepared,
+			nonce,
+			parent,
+			source,
+			phase,
+		})
+	}
+
+	fn observe_before(&self, frame: ReadyFrame) -> Result<CommittedObservation, Box<dyn Error>> {
+		let Self {
+			fixture,
+			nonce,
+			parent,
+			source,
+			phase,
+			..
+		} = self;
+		let (nonce, parent, source, phase) = (*nonce, *parent, *source, *phase);
+		assert_eq!(frame.nonce, nonce);
+		assert_eq!(frame.phase, phase);
+		assert_eq!(frame.parent, parent);
+		assert_eq!(frame.source, source);
+		let expected = match phase {
+			Phase::WriterClosedUncommitted => BEFORE,
+			Phase::CommittedBeforeStrictRead => AFTER,
+		};
+		assert_eq!(frame.len, expected.len() as u64);
+		assert_eq!(frame.sha256, <[u8; 32]>::from(Sha256::digest(expected)));
+		assert_eq!(
+			fixture.target.snapshot(&fixture.target.bridge)?.bytes(),
+			expected
+		);
+		let committed = match phase {
+			Phase::WriterClosedUncommitted => {
+				evidence::assert_transaction_locked(&fixture.target)?;
+				None
+			}
+			Phase::CommittedBeforeStrictRead => {
+				let observer = fixture.target.scope.open_file(&fixture.target.leaf)?;
+				let snapshot = fixture.target.snapshot(&observer)?;
+				assert_eq!(snapshot.bytes(), AFTER);
+				Some((snapshot, MetadataSnapshot::read(&observer)?))
+			}
+		};
+		Ok(committed)
+	}
+
+	fn observe_after(self, committed: CommittedObservation) -> Result<(), Box<dyn Error>> {
+		let Self {
+			fixture,
+			root_scope,
+			opening,
+			prepared,
+			source,
+			phase,
+			..
+		} = self;
+		let expected = match phase {
+			Phase::WriterClosedUncommitted => BEFORE,
+			Phase::CommittedBeforeStrictRead => AFTER,
+		};
+		let (reader, current) = evidence::observe_after_reap(&fixture.target)?;
+		assert_eq!(
+			current.bytes(),
+			expected,
+			"never retry visible partial or wrong bytes"
+		);
+		assert_eq!(FileId::from(Identity::read(&reader)?), source);
+		let current_metadata = MetadataSnapshot::read(&reader)?;
+		match committed {
+			None => {
+				assert_eq!(current.fingerprint(), fixture.opening.fingerprint());
+				assert_eq!(current_metadata, fixture.metadata);
+			}
+			Some((before, metadata)) => {
+				assert_eq!(current.fingerprint(), before.fingerprint());
+				assert_eq!(current_metadata, metadata);
+			}
+		}
+		drop(reader);
+		evidence::assert_data_write_released(&fixture.target)?;
+		let stable = fixture.target.scope.open_file(&fixture.target.leaf)?;
+		assert_eq!(
+			fixture.target.snapshot(&stable)?.fingerprint(),
+			current.fingerprint()
+		);
+		assert_eq!(MetadataSnapshot::read(&stable)?, current_metadata);
+		drop(stable);
+		opening.verify(&root_scope)?;
+		prepared.verify(&root_scope)?;
+		eprintln!(
+			"TxF process cut {phase:?}: killed/reaped, fresh scoped bytes and rich metadata verified, fixture artifact IDs/digests retained; no write retry or power-loss proof"
+		);
+		Ok(())
+	}
+}
+
+/// Runs fixture setup or observation on the verified actor and returns owned test state.
+/// The supervisor receives no impersonation and performs no source file reads or writes.
+fn reduced<T: Send>(action: impl FnOnce() -> Result<T, Box<dyn Error>> + Send) -> io::Result<T> {
+	let mut result = None;
+	with_reduced_token(|| {
+		result = Some(action()?);
+		Ok(())
+	})?;
+	result.ok_or_else(|| io::Error::other("reduced process actor omitted its owned result"))
 }
 
 fn snapshot_file(

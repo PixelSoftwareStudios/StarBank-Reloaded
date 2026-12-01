@@ -245,7 +245,7 @@ jobs:
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::metadata::local_ntfs_transactional_rich_metadata_commit_and_rollback)'
       - name: Qualify Windows transactional metadata actor
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         timeout-minutes: 3
         run: >-
@@ -253,7 +253,7 @@ jobs:
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::metadata_actor::local_ntfs_transactional_metadata_actor_preserves_or_refuses_external_change)'
       - name: Qualify Windows transactional writer process death
-        if: runner.os == 'Windows'
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
         shell: pwsh
         timeout-minutes: 3
         run: >-
