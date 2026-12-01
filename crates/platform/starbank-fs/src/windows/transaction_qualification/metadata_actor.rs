@@ -97,26 +97,48 @@ fn active_transaction(fixture: &Fixture) -> Result<(), Box<dyn Error>> {
 	let target = &fixture.target;
 	let original = fixture.metadata.basic_marker();
 	let external = changed_marker(original)?;
-	let transaction = prepared_transaction(target, &fixture.opening)?;
+	let transaction = at_phase(
+		"prepare active transaction",
+		prepared_transaction(target, &fixture.opening),
+	)?;
 	// Exact gate: writer is closed; transaction and ordinary bridge still live.
-	let result = run_actor(target, external)?;
+	let result = at_phase("active transaction actor", run_actor(target, external))?;
+	eprintln!("TxF metadata actor: closed-writer active transaction result={result:?}");
 	let expected = match result {
 		ActorResult::Written(marker) => marker,
 		ActorResult::OpenRefused(_) | ActorResult::SetRefused(_) => original,
 	};
-	let before_commit = MetadataSnapshot::read(&target.bridge)?;
+	let before_commit = at_phase(
+		"active precommit full metadata snapshot",
+		MetadataSnapshot::read(&target.bridge),
+	)?;
 	assert_eq!(before_commit.basic_marker(), expected);
 	fixture
 		.metadata
-		.require_preserved(&before_commit, expected)?;
-	assert_eq!(target.snapshot(&target.bridge)?.bytes(), BEFORE);
-	eprintln!("TxF metadata actor: closed-writer active transaction result={result:?}");
-	transaction.commit()?;
-	let strict = target.scope.open_file(&target.leaf)?;
-	let current = target.snapshot(&strict)?;
+		.require_preserved(&before_commit, expected)
+		.map_err(|error| {
+			io::Error::other(format!("active precommit metadata comparison: {error}"))
+		})?;
+	assert_eq!(
+		at_phase(
+			"active precommit ordinary bytes snapshot",
+			target.snapshot(&target.bridge)
+		)?
+		.bytes(),
+		BEFORE
+	);
+	at_phase("commit after metadata actor", transaction.commit())?;
+	let strict = at_phase(
+		"postcommit strict reader open",
+		target.scope.open_file(&target.leaf),
+	)?;
+	let current = at_phase("postcommit strict bytes snapshot", target.snapshot(&strict))?;
 	assert_eq!(current.bytes(), AFTER);
 	assert_same_object(&fixture.opening, &current);
-	let metadata = MetadataSnapshot::read(&strict)?;
+	let metadata = at_phase(
+		"postcommit strict full metadata snapshot",
+		MetadataSnapshot::read(&strict),
+	)?;
 	fixture
 		.metadata
 		.require_preserved(&metadata, expected)
@@ -130,15 +152,28 @@ fn active_transaction(fixture: &Fixture) -> Result<(), Box<dyn Error>> {
 		// A refusal must be temporary, not an unusable actor or fixture permission.
 		let released_marker = changed_marker(metadata.basic_marker())?;
 		assert_eq!(
-			run_actor(target, released_marker)?,
+			at_phase(
+				"released postcommit actor",
+				run_actor(target, released_marker)
+			)?,
 			ActorResult::Written(released_marker)
 		);
-		let after = MetadataSnapshot::read(&target.bridge)?;
+		let after = at_phase(
+			"released actor full metadata snapshot",
+			MetadataSnapshot::read(&target.bridge),
+		)?;
 		assert_eq!(after.basic_marker(), released_marker);
 		fixture
 			.metadata
 			.require_preserved(&after, released_marker)?;
-		assert_eq!(target.snapshot(&target.bridge)?.bytes(), AFTER);
+		assert_eq!(
+			at_phase(
+				"released actor ordinary bytes snapshot",
+				target.snapshot(&target.bridge)
+			)?
+			.bytes(),
+			AFTER
+		);
 	}
 	eprintln!(
 		"TxF metadata actor: exact bytes/identity and supported metadata verified after commit; no metadata restored"
@@ -215,7 +250,10 @@ fn metadata_actor(
 		.custom_flags(NO_REPARSE_OR_RECALL);
 	let file = match cap_primitives::fs::open(parent, Path::new(leaf), &options) {
 		Ok(file) => file,
-		Err(error) => return conflict(error).map(ActorResult::OpenRefused),
+		Err(error) => {
+			return at_phase("actor metadata-only open", conflict(error))
+				.map(ActorResult::OpenRefused);
+		}
 	};
 	if Identity::read(&file).map_err(io::Error::other)? != source_id {
 		return Err(io::Error::other("metadata actor source identity changed"));
@@ -236,11 +274,13 @@ fn metadata_actor(
 		)
 	};
 	if result == 0 {
-		return conflict(io::Error::last_os_error()).map(ActorResult::SetRefused);
+		let error = io::Error::last_os_error();
+		return at_phase("actor FileBasicInfo set", conflict(error)).map(ActorResult::SetRefused);
 	}
 	// SAFETY: FileBasicInfo initializes the matching SDK structure through this live file.
-	let observed = unsafe { crate::windows::query::<FILE_BASIC_INFO>(&file, FileBasicInfo) }
-		.map_err(io::Error::other)?;
+	let observed = at_phase("actor FileBasicInfo readback", unsafe {
+		crate::windows::query::<FILE_BASIC_INFO>(&file, FileBasicInfo)
+	})?;
 	let observed = BasicMarker {
 		created: observed.CreationTime,
 		attributes: observed.FileAttributes,
@@ -269,4 +309,8 @@ fn conflict(error: io::Error) -> io::Result<i32> {
 			"unsupported metadata actor failure: {error}"
 		))),
 	}
+}
+
+fn at_phase<T, E: std::fmt::Display>(phase: &'static str, result: Result<T, E>) -> io::Result<T> {
+	result.map_err(|error| io::Error::other(format!("TxF metadata actor phase={phase}: {error}")))
 }

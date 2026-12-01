@@ -180,16 +180,28 @@ impl MetadataSnapshot {
 	}
 
 	pub(super) fn read(file: &File) -> io::Result<Self> {
-		let basic = BasicSnapshot::read(file)?;
+		let basic = observed("basic metadata", BasicSnapshot::read(file))?;
 		let snapshot = Self {
 			basic,
-			ea: ea::read(file)?,
-			security: security::read(file)?,
-			streams: streams::read(file)?,
+			ea: observed("extended attributes", ea::read(file))?,
+			security: observed("owner/group/DACL", security::read(file))?,
+			streams: observed("named streams", streams::read(file))?,
 		};
-		assert_eq!(BasicSnapshot::read(file)?, snapshot.basic);
+		assert_eq!(
+			observed("basic metadata recheck", BasicSnapshot::read(file))?,
+			snapshot.basic
+		);
 		Ok(snapshot)
 	}
+}
+
+fn observed<T>(field: &'static str, result: io::Result<T>) -> io::Result<T> {
+	result.map_err(|error| {
+		io::Error::new(
+			error.kind(),
+			format!("rich fixture {field} observation: {error}"),
+		)
+	})
 }
 
 fn seed_basic_metadata(target: &TxTarget) -> io::Result<()> {
