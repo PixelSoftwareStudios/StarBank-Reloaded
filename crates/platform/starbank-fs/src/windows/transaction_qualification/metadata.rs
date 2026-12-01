@@ -68,14 +68,14 @@ fn local_ntfs_transactional_rich_metadata_commit_and_rollback() -> Result<(), Bo
 	Ok(())
 }
 
-struct Fixture {
-	target: TxTarget,
-	opening: FileSnapshot,
-	metadata: MetadataSnapshot,
+pub(super) struct Fixture {
+	pub(super) target: TxTarget,
+	pub(super) opening: FileSnapshot,
+	pub(super) metadata: MetadataSnapshot,
 }
 
 impl Fixture {
-	fn seed(root: &Path, scenario: &str) -> Result<Self, Box<dyn Error>> {
+	pub(super) fn seed(root: &Path, scenario: &str) -> Result<Self, Box<dyn Error>> {
 		let directory = root.join(scenario);
 		fs::create_dir(&directory)?;
 		let path = directory.join(BANK_NAME);
@@ -138,7 +138,7 @@ impl BasicSnapshot {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-struct MetadataSnapshot {
+pub(super) struct MetadataSnapshot {
 	basic: BasicSnapshot,
 	ea: ea::EaSnapshot,
 	security: security::SecuritySnapshot,
@@ -146,7 +146,7 @@ struct MetadataSnapshot {
 }
 
 impl MetadataSnapshot {
-	fn read(file: &File) -> io::Result<Self> {
+	pub(super) fn read(file: &File) -> io::Result<Self> {
 		let basic = BasicSnapshot::read(file)?;
 		let snapshot = Self {
 			basic,

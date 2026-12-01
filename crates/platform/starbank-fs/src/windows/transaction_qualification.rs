@@ -29,6 +29,7 @@ use crate::{FileSnapshot, Fingerprint, StorageError};
 mod handle;
 mod metadata;
 mod postcommit;
+mod process;
 
 const BANK_NAME: &str = "Transactional É.SC2Bank";
 const ALTERNATE_NAME: &str = "Moved.SC2Bank";

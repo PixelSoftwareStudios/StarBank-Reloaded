@@ -25,11 +25,22 @@ use crate::{StorageError, windows::NO_REPARSE_OR_RECALL};
 const PATH_CAPACITY: u32 = 32_768;
 // KTM applies this timeout before the transaction is prepared. It is not a commit deadline.
 const TRANSACTION_TIMEOUT_MS: u32 = 15_000;
+// KTM defines zero as infinite: only the process probe's owned parent/job kills end this wait.
+const PROCESS_CONTROLLED_TIMEOUT_MS: u32 = 0;
 
 pub(super) struct Transaction(OwnedHandle);
 
 impl Transaction {
 	pub(super) fn begin() -> Result<Self, StorageError> {
+		Self::with_timeout(TRANSACTION_TIMEOUT_MS)
+	}
+
+	/// Parent job/kill deadlines, rather than KTM expiry, own this process-cut lifetime.
+	pub(super) fn begin_process_cut() -> Result<Self, StorageError> {
+		Self::with_timeout(PROCESS_CONTROLLED_TIMEOUT_MS)
+	}
+
+	fn with_timeout(timeout_ms: u32) -> Result<Self, StorageError> {
 		// SAFETY: null attributes give a noninheritable handle. The optional unit-of-work ID
 		// and description are absent, and the two reserved isolation parameters are zero.
 		let handle = unsafe {
@@ -39,7 +50,7 @@ impl Transaction {
 				TRANSACTION_DO_NOT_PROMOTE,
 				0,
 				0,
-				TRANSACTION_TIMEOUT_MS,
+				timeout_ms,
 				ptr::null(),
 			)
 		};

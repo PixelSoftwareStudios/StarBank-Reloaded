@@ -244,6 +244,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::metadata::local_ntfs_transactional_rich_metadata_commit_and_rollback)'
+      - name: Qualify Windows transactional writer process death
+        if: runner.os == 'Windows'
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::process::local_ntfs_transaction_process_death_before_and_after_commit)'
 
   wasm:
     name: Pure Rust on wasm32
