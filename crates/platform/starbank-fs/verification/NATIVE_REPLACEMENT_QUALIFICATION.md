@@ -39,6 +39,10 @@ At `f86ef93`, strict C compilation and native execution passed on both hosted Ub
 
 The logged probe SHA-256 values were `de44e9d1a9363b757dddadca26e77e651a6be8e0cc98f9594f72464ad22a740c` (x64) and `b9222d6d383614e538f0fb3158c1a05d03f3e82c67e1b2c1a7c6d789ae0693cb` (ARM64). Kernel/compiler version capture is a separate wrapper observability follow-up; no unlogged version is inferred. Linux overwrite stays disabled.
 
+At `7812823`, both native legs repeated the exact negative witness and cleanup with unchanged probe hashes. The new logs recorded GCC `13.3.0-6ubuntu2~24.04.1` (semantic version 13.3.0) on both; x64 used `Linux 7.0.0-1018-aws #19~24.04.1-Ubuntu SMP PREEMPT Thu Nov 12 17:17:32 UTC 2026`, and ARM64 used `Linux 7.0.0-1020-azure #21~24.04.2-Ubuntu SMP PREEMPT Tue Nov 10 01:19:17 UTC 2026`. [x64 environment and witness](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46695484282/job/142814165742#step:10:1) · [ARM64 environment and witness](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46695484282/job/142814166722#step:10:1)
+
+The wrapper now requires the observed GCC 13.3.0 compiler version before compilation or privileged setup, so a compiler change must be explicitly qualified. ShellCheck, Bash syntax and whitespace validation passed for that guard. Its hosted execution remains pending the next tested push; no new compiler was installed or upgraded.
+
 ## Windows NTFS authoring and verifier gaps
 
 The existing product reads local Windows snapshots and cross-compiles the Win32 metadata bindings. There is no native Windows runtime evidence for this baseline. The Mac host lacks the MSVC linker, and the available virtual-machine CLI could not reach its local daemon. Start with an ordinary local NTFS fixture directory on a native Windows runner and an unprivileged product token. Keep create-only and replace-qualified capabilities separate.

@@ -32,6 +32,11 @@ fixture_device=$(stat -c '%d' -- "$fixture")
 fixture_inode=$(stat -c '%i' -- "$fixture")
 uname -srvm
 cc --version
+readonly qualified_compiler_version=13.3.0
+if [[ $(cc -dumpfullversion -dumpversion) != "$qualified_compiler_version" ]]; then
+  echo "Refusing: the fixture requires the qualified GCC $qualified_compiler_version." >&2
+  exit 2
+fi
 cc -std=c11 -Wall -Wextra -Werror -Wformat=2 -O2 \
   "$source_dir/probe.c" "$source_dir/profile.c" "$source_dir/fixture.c" -o "$work/probe"
 chmod 500 -- "$work/probe"

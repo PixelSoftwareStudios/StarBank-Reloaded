@@ -21,7 +21,7 @@ bash crates/platform/starbank-fs/verification/linux-hidden-metadata/run.sh
 ```
 
 The wrapper accepts no arguments or alternative fixture paths. It needs system
-`cc`, Bash, GNU coreutils/find, Linux headers and existing noninteractive CI
+GCC 13.3.0 as `cc`, Bash, GNU coreutils/find, Linux headers and existing noninteractive CI
 `sudo`; it installs nothing. `RUNNER_TEMP` must be canonical and on actual ext4.
 The helper checks held-directory `statfs`, `statx` mount ID and the exact
 `/proc/self/mountinfo` type/device. Overlay, tmpfs, network and unknown profiles
@@ -43,6 +43,8 @@ audit/LSM policy, dependency, product process or user bank is involved. The
 wrapper logs the kernel/compiler versions and hashes the compiled helper before
 running it. Version logging was added after the first native run; no unlogged
 kernel or compiler version is inferred for that result.
+The compiler-version check pins the version observed on both qualified hosted
+architectures; a changed compiler requires qualification rather than silent adoption.
 
 ## Assertions
 
