@@ -108,17 +108,15 @@ fn active_transaction(fixture: &Fixture) -> Result<(), Box<dyn Error>> {
 		ActorResult::Written(marker) => marker,
 		ActorResult::OpenRefused(_) | ActorResult::SetRefused(_) => original,
 	};
-	let before_commit = at_phase(
-		"active precommit full metadata snapshot",
-		MetadataSnapshot::read(&target.bridge),
+	let stream_observation = at_phase(
+		"active precommit supported metadata observation",
+		fixture
+			.metadata
+			.require_active_view(&target.bridge, expected),
 	)?;
-	assert_eq!(before_commit.basic_marker(), expected);
-	fixture
-		.metadata
-		.require_preserved(&before_commit, expected)
-		.map_err(|error| {
-			io::Error::other(format!("active precommit metadata comparison: {error}"))
-		})?;
+	eprintln!(
+		"TxF metadata actor: active precommit named-stream observation={stream_observation:?}"
+	);
 	assert_eq!(
 		at_phase(
 			"active precommit ordinary bytes snapshot",

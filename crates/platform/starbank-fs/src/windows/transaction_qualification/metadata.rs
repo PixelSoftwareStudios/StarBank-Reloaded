@@ -28,7 +28,7 @@ use std::{
 	path::Path,
 };
 use windows_sys::Win32::{
-	Foundation::{GENERIC_READ, GENERIC_WRITE},
+	Foundation::{ERROR_SHARING_VIOLATION, GENERIC_READ, GENERIC_WRITE},
 	Storage::FileSystem::{
 		FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NOT_CONTENT_INDEXED,
 		FILE_ATTRIBUTE_SYSTEM, FILE_BASIC_INFO, FILE_READ_ATTRIBUTES, FILE_SHARE_READ,
@@ -151,6 +151,13 @@ pub(super) struct BasicMarker {
 	pub(super) attributes: u32,
 }
 
+/// Whether the active ordinary view permitted exact named-stream verification.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum StreamObservation {
+	Verified,
+	SharingUnavailable,
+}
+
 impl MetadataSnapshot {
 	pub(super) fn basic_marker(&self) -> BasicMarker {
 		BasicMarker {
@@ -177,6 +184,50 @@ impl MetadataSnapshot {
 			));
 		}
 		Ok(())
+	}
+
+	/// Checks stable held-handle metadata while an independent transaction is active.
+	/// Native named-stream observation returned sharing violation with the writer closed
+	/// but its transaction active. Only that actual error is recorded as unavailable;
+	/// it supplies no stream-content proof. Full postcommit stream verification is required.
+	pub(super) fn require_active_view(
+		&self,
+		file: &File,
+		expected: BasicMarker,
+	) -> io::Result<StreamObservation> {
+		let basic = observed("active basic metadata", BasicSnapshot::read(file))?;
+		let ea = observed("active extended attributes", ea::read(file))?;
+		let security = observed("active owner/group/DACL", security::read(file))?;
+		if basic.created != expected.created
+			|| basic.attributes != expected.attributes
+			|| ea != self.ea
+			|| security != self.security
+		{
+			return Err(io::Error::other(
+				"active supported metadata differs from its expected state",
+			));
+		}
+		let stream_observation = match streams::read(file) {
+			Ok(streams) if streams == self.streams => StreamObservation::Verified,
+			Ok(_) => {
+				return Err(io::Error::other(
+					"active named streams differ from baseline",
+				));
+			}
+			Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.cast_signed()) => {
+				StreamObservation::SharingUnavailable
+			}
+			Err(error) => return observed("active named streams", Err(error)),
+		};
+		let ea_after = observed("active extended attributes recheck", ea::read(file))?;
+		let security_after = observed("active owner/group/DACL recheck", security::read(file))?;
+		let basic_after = observed("active basic metadata recheck", BasicSnapshot::read(file))?;
+		if ea_after != ea || security_after != security || basic_after != basic {
+			return Err(io::Error::other(
+				"active metadata changed during observation",
+			));
+		}
+		Ok(stream_observation)
 	}
 
 	pub(super) fn read(file: &File) -> io::Result<Self> {
