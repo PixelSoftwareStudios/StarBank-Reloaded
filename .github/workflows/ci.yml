@@ -409,6 +409,22 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::audit_sacl::local_ntfs_transactional_audit_sacl_commit_and_rollback)'
+      - name: Qualify private Windows recovery directory authority
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::recovery_scope::tests::local_ntfs_recovery_scope_exclusively_verifies_private_files)'
+      - name: Qualify Windows recovery directory reparse refusal
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::recovery_scope::tests::local_ntfs_recovery_scope_refuses_directory_reparse)'
 
   wasm:
     name: Pure Rust on wasm32

@@ -29,6 +29,8 @@ use super::{
 use crate::StorageError;
 
 mod files;
+#[cfg(test)]
+pub(super) use files::read_private_snapshot;
 
 pub(super) const BACKUPS_DIRECTORY: &str = "Backups";
 const DIRECTORY_FLAGS: u32 = FILE_FLAG_BACKUP_SEMANTICS | NO_REPARSE_OR_RECALL;
@@ -186,7 +188,11 @@ fn existing_child(parent: &DirectoryScope, leaf: &OsStr) -> Result<Option<File>,
 	}
 }
 
-fn open_relative_handle(parent: &File, leaf: &OsStr, access: u32) -> Result<File, StorageError> {
+pub(super) fn open_relative_handle(
+	parent: &File,
+	leaf: &OsStr,
+	access: u32,
+) -> Result<File, StorageError> {
 	validate_reopenable_leaf(leaf)?;
 	let mut options = OpenOptions::new();
 	options
@@ -202,7 +208,10 @@ fn require_directory_profile(directory: &File) -> Result<(), StorageError> {
 	require_case_insensitive(directory)
 }
 
-fn attach_child(mut parent: DirectoryScope, child: File) -> Result<DirectoryScope, StorageError> {
+pub(super) fn attach_child(
+	mut parent: DirectoryScope,
+	child: File,
+) -> Result<DirectoryScope, StorageError> {
 	let identity = Identity::read(&child)?;
 	if parent.identity.volume != identity.volume {
 		return Err(StorageError::Conflict);

@@ -12,7 +12,7 @@ use super::WindowsDefaultBackupDirectory;
 use crate::{
 	CommitOutcome, FileSnapshot, StorageError,
 	windows::{
-		Observation, create, file_snapshot, read_directory, read_file_bytes,
+		DirectoryScope, Observation, create, file_snapshot, read_directory, read_file_bytes,
 		stage_security::PrivateStageSecurity,
 	},
 };
@@ -36,38 +36,7 @@ impl WindowsDefaultBackupDirectory {
 		leaf: &OsStr,
 		max_bytes: usize,
 	) -> Result<FileSnapshot, StorageError> {
-		create::validate_reopenable_leaf(leaf)?;
-		self.validate()?;
-		let security = PrivateStageSecurity::current()?;
-		let file = self.scope.open_file(leaf)?;
-		let before = Observation::read(&file)?;
-		if before.identity.volume != self.scope.identity.volume {
-			return Err(StorageError::Conflict);
-		}
-		security.verify(&file)?;
-		let bytes = read_file_bytes(&file, &before, max_bytes)?;
-		security.verify(&file)?;
-		let snapshot = file_snapshot(bytes, before.clone(), self.scope.identity, leaf);
-
-		let rebound = self
-			.scope
-			.open_file(leaf)
-			.map_err(|_| StorageError::Conflict)?;
-		if Observation::read(&rebound)? != before {
-			return Err(StorageError::Conflict);
-		}
-		security.verify(&rebound)?;
-		let digest = rebound_digest(&rebound, snapshot.bytes().len())?;
-		if &digest != snapshot.fingerprint().sha256() {
-			return Err(StorageError::Conflict);
-		}
-		self.validate()?;
-		security.verify(&rebound)?;
-		security.verify(&file)?;
-		if Observation::read(&rebound)? != before || Observation::read(&file)? != before {
-			return Err(StorageError::Conflict);
-		}
-		Ok(snapshot)
+		read_private_snapshot(&self.scope, leaf, max_bytes, || self.validate())
 	}
 
 	/// Publishes a new private direct child under the held directory identity.
@@ -106,6 +75,44 @@ impl WindowsDefaultBackupDirectory {
 				))
 		}))
 	}
+}
+
+/// Reads a private file and revalidates its grant while both strict handles are held.
+pub(in crate::windows) fn read_private_snapshot(
+	scope: &DirectoryScope,
+	leaf: &OsStr,
+	max_bytes: usize,
+	validate: impl Fn() -> Result<(), StorageError>,
+) -> Result<FileSnapshot, StorageError> {
+	create::validate_reopenable_leaf(leaf)?;
+	validate()?;
+	let security = PrivateStageSecurity::current()?;
+	let file = scope.open_file(leaf)?;
+	let before = Observation::read(&file)?;
+	if before.identity.volume != scope.identity.volume {
+		return Err(StorageError::Conflict);
+	}
+	security.verify(&file)?;
+	let bytes = read_file_bytes(&file, &before, max_bytes)?;
+	security.verify(&file)?;
+	let snapshot = file_snapshot(bytes, before.clone(), scope.identity, leaf);
+
+	let rebound = scope.open_file(leaf).map_err(|_| StorageError::Conflict)?;
+	if Observation::read(&rebound)? != before {
+		return Err(StorageError::Conflict);
+	}
+	security.verify(&rebound)?;
+	let digest = rebound_digest(&rebound, snapshot.bytes().len())?;
+	if &digest != snapshot.fingerprint().sha256() {
+		return Err(StorageError::Conflict);
+	}
+	validate()?;
+	security.verify(&rebound)?;
+	security.verify(&file)?;
+	if Observation::read(&rebound)? != before || Observation::read(&file)? != before {
+		return Err(StorageError::Conflict);
+	}
+	Ok(snapshot)
 }
 
 fn rebound_digest(mut file: &File, expected_len: usize) -> Result<[u8; 32], StorageError> {

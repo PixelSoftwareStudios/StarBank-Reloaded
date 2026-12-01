@@ -32,6 +32,7 @@ mod metadata;
 mod metadata_actor;
 mod postcommit;
 mod process;
+mod recovery_scope;
 mod security_actor;
 
 const BANK_NAME: &str = "Transactional É.SC2Bank";
