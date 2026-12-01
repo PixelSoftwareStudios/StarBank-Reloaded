@@ -28,6 +28,7 @@ use crate::{FileSnapshot, Fingerprint, StorageError};
 
 mod audit_sacl;
 mod handle;
+mod mapped_writer;
 mod metadata;
 mod metadata_actor;
 mod postcommit;

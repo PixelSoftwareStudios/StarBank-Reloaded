@@ -455,6 +455,13 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::recovery_scope::evidence::tests::local_ntfs_recovery_evidence_refuses_collisions_and_unverified_copies)'
+      - name: Probe a writable Windows mapping after closing its file handle
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::mapped_writer::local_ntfs_writable_mapping_without_original_handle_refuses_transactional_open)'
 
   wasm:
     name: Pure Rust on wasm32
