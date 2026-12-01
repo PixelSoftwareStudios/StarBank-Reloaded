@@ -10,6 +10,7 @@
 //! This does not qualify audit SACLs, privileges, concurrent metadata actors, EFS,
 //! arbitrary NTFS metadata, process termination or physical power-loss durability.
 
+mod admission;
 mod ea;
 mod prewrite;
 pub(super) mod security;

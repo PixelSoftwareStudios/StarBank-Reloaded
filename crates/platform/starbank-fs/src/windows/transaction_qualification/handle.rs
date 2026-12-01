@@ -14,8 +14,8 @@ use windows_sys::Win32::{
 	Foundation::{GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE},
 	Storage::FileSystem::{
 		CommitTransaction, CreateFileTransactedW, CreateTransaction, FILE_SHARE_READ,
-		GetFinalPathNameByHandleW, OPEN_EXISTING, RollbackTransaction, SetEndOfFile,
-		TRANSACTION_DO_NOT_PROMOTE, VOLUME_NAME_GUID,
+		FILE_SHARE_WRITE, GetFinalPathNameByHandleW, OPEN_EXISTING, RollbackTransaction,
+		SetEndOfFile, TRANSACTION_DO_NOT_PROMOTE, VOLUME_NAME_GUID,
 	},
 };
 
@@ -27,6 +27,15 @@ const PATH_CAPACITY: u32 = 32_768;
 const TRANSACTION_TIMEOUT_MS: u32 = 15_000;
 // KTM defines zero as infinite: only the process probe's owned parent/job kills end this wait.
 const PROCESS_CONTROLLED_TIMEOUT_MS: u32 = 0;
+const STREAM_SEPARATOR: u16 = b':' as u16;
+const DATA_STREAM_TYPE: [u16; 6] = [
+	b':' as u16,
+	b'$' as u16,
+	b'D' as u16,
+	b'A' as u16,
+	b'T' as u16,
+	b'A' as u16,
+];
 
 pub(super) struct Transaction(OwnedHandle);
 
@@ -77,6 +86,38 @@ impl Transaction {
 		owned(handle, "open existing transacted NTFS file").map(File::from)
 	}
 
+	/// Read access only; after writer admission TxF still assigns writer isolation semantics.
+	/// The caller closes each returned ADS handle before ending this same transaction.
+	pub(super) fn open_named_reader(
+		&self,
+		path: &VolumePath,
+		suffix: &[u16],
+	) -> Result<File, StorageError> {
+		let wide = named_stream_path(path, suffix)?;
+		// SAFETY: the path is a validated held volume-GUID name plus a bounded counted
+		// data-stream suffix and terminal NUL. This exact owned transaction remains live.
+		// No write/create/delete right or optional template/miniversion is requested.
+		let handle = unsafe {
+			CreateFileTransactedW(
+				wide.as_ptr(),
+				GENERIC_READ,
+				FILE_SHARE_READ | FILE_SHARE_WRITE,
+				ptr::null(),
+				OPEN_EXISTING,
+				NO_REPARSE_OR_RECALL,
+				ptr::null_mut(),
+				self.0.as_raw_handle(),
+				ptr::null(),
+				ptr::null(),
+			)
+		};
+		owned(
+			handle,
+			"open existing named stream in the same NTFS transaction",
+		)
+		.map(File::from)
+	}
+
 	pub(super) fn commit(self) -> Result<(), StorageError> {
 		// SAFETY: this live transaction handle is owned. The caller has closed every
 		// transacted file handle before requesting the synchronous commit.
@@ -90,6 +131,46 @@ impl Transaction {
 		let result = unsafe { RollbackTransaction(self.0.as_raw_handle()) };
 		checked(result, "roll back local NTFS transaction")
 	}
+}
+
+fn named_stream_path(path: &VolumePath, suffix: &[u16]) -> Result<Vec<u16>, StorageError> {
+	let name = suffix
+		.strip_prefix(&[STREAM_SEPARATOR])
+		.and_then(|rest| rest.strip_suffix(DATA_STREAM_TYPE.as_slice()))
+		.filter(|name| !name.is_empty())
+		.ok_or(StorageError::UnsafePath(
+			"expected a nonempty named $DATA stream suffix",
+		))?;
+	if name.iter().any(|&unit| {
+		unit == 0 || unit == STREAM_SEPARATOR || unit == b'/' as u16 || unit == b'\\' as u16
+	}) {
+		return Err(StorageError::UnsafePath(
+			"unsafe counted named-stream suffix",
+		));
+	}
+	let Some((&0, base)) = path.wide.split_last() else {
+		return Err(StorageError::UnsafePath(
+			"held volume path has no terminal NUL",
+		));
+	};
+	if base.contains(&0) {
+		return Err(StorageError::UnsafePath(
+			"held volume path has an interior NUL",
+		));
+	}
+	let length = base
+		.len()
+		.checked_add(suffix.len())
+		.and_then(|len| len.checked_add(1))
+		.filter(|&len| len <= PATH_CAPACITY as usize)
+		.ok_or(StorageError::UnsafePath(
+			"named stream exceeds the wide path bound",
+		))?;
+	let mut wide = Vec::with_capacity(length);
+	wide.extend_from_slice(base);
+	wide.extend_from_slice(suffix);
+	wide.push(0);
+	Ok(wide)
 }
 
 pub(super) struct VolumePath {
@@ -185,4 +266,52 @@ fn checked(result: i32, operation: &'static str) -> Result<(), StorageError> {
 
 fn last_error(operation: &'static str) -> StorageError {
 	StorageError::io(operation, io::Error::last_os_error())
+}
+
+#[test]
+fn counted_ads_suffix_preserves_native_units_and_rejects_path_escapes() {
+	let base = r"\\?\Volume{12345678-1234-1234-1234-123456789abc}\bank.SC2Bank";
+	let path = VolumePath {
+		path: PathBuf::from(base),
+		wide: base.encode_utf16().chain([0]).collect(),
+	};
+	let suffix: Vec<_> = ":Bank É 二 🙂:$DATA".encode_utf16().collect();
+	let actual = named_stream_path(&path, &suffix).expect("valid counted fixture suffix");
+	assert_eq!(
+		actual,
+		base.encode_utf16()
+			.chain(suffix.iter().copied())
+			.chain([0])
+			.collect::<Vec<_>>()
+	);
+	// An unpaired high surrogate must remain a native unit, never pass through String.
+	const UNPAIRED_HIGH_SURROGATE: u16 = 0xD800;
+	let mut unpaired = vec![STREAM_SEPARATOR, UNPAIRED_HIGH_SURROGATE];
+	unpaired.extend_from_slice(&DATA_STREAM_TYPE);
+	let actual = named_stream_path(&path, &unpaired).expect("counted unpaired native unit");
+	let base_units = path.wide.len() - 1;
+	assert_eq!(&actual[base_units..actual.len() - 1], unpaired.as_slice());
+	for suffix in [
+		"::$DATA",
+		":x",
+		":x:$INDEX_ALLOCATION",
+		":x:y:$DATA",
+		":x/y:$DATA",
+		":x\\y:$DATA",
+		":x\0y:$DATA",
+		":x:$DATA\0",
+	] {
+		assert!(
+			named_stream_path(&path, &suffix.encode_utf16().collect::<Vec<_>>()).is_err(),
+			"{suffix:?}"
+		);
+	}
+	let oversized = VolumePath {
+		path: path.path.clone(),
+		wide: vec![b'x' as u16; PATH_CAPACITY as usize],
+	};
+	assert!(named_stream_path(&oversized, &suffix).is_err());
+	let mut too_long = oversized;
+	too_long.wide.push(0);
+	assert!(named_stream_path(&too_long, &suffix).is_err());
 }

@@ -609,6 +609,13 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::transaction_qualification::security_actor::prewrite::local_ntfs_transactional_prewrite_security_views_are_fresh_and_dacl_actor_excluded)'
+      - name: Qualify composed prewrite Windows metadata and same-transaction streams
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::metadata::admission::local_ntfs_transactional_prewrite_composed_metadata_and_same_ktm_streams)'
       - name: Qualify ordinary access exclusion for pinned Windows recovery evidence
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         timeout-minutes: 3

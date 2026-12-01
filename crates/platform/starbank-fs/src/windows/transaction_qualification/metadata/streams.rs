@@ -1,5 +1,8 @@
 //! Bounded NTFS stream fixture with exact counted names and independent payload checks.
 
+mod transacted;
+pub(super) use transacted::read as read_transacted;
+
 use std::{
 	fs::{File, OpenOptions},
 	io::{self, Read, Write},
