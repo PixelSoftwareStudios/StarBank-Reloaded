@@ -11,6 +11,7 @@
 //! arbitrary NTFS metadata, process termination or physical power-loss durability.
 
 mod ea;
+mod prewrite;
 pub(super) mod security;
 mod streams;
 
