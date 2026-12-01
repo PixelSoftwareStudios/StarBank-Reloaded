@@ -326,14 +326,10 @@ jobs:
             snapshot_memory >&2 || true
             exit "$browser_status"
           fi
-      - name: Isolate the Firefox save-menu state
+      - name: Test the isolated Firefox raw-draft menu
         if: ${{ !cancelled() && (steps.offline_web.outcome == 'success' || steps.offline_web.outcome == 'failure') }}
         timeout-minutes: 2
         run: pnpm --filter starbank-web exec node test/save-menu-isolated.mjs firefox
-      - name: Compare Firefox named-item queries
-        if: ${{ !cancelled() && (steps.offline_web.outcome == 'success' || steps.offline_web.outcome == 'failure') }}
-        timeout-minutes: 2
-        run: pnpm --filter starbank-web exec node test/save-menu-isolated.mjs firefox named_items
       - name: Test the breadcrumb layout and keyboard navigation
         run: pnpm --filter starbank-web exec node test/breadcrumbs.mjs chromium firefox webkit
 

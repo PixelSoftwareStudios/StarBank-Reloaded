@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 const traceLimit = 64;
 const failureTextLimit = 1_200;
 const pageStateLimit = 8;
-export const saveMenuAssertionPaths = ["batch", "named_items"];
 
 export function observeBrowserPhases(browser, context, label) {
   const started = performance.now();
@@ -82,15 +81,7 @@ export function observeBrowserPhases(browser, context, label) {
   };
 }
 
-export async function verifySaveMenu(
-  page,
-  phase = () => {},
-  assertionPath = "batch",
-) {
-  assert(
-    saveMenuAssertionPaths.includes(assertionPath),
-    "Unknown save-menu assertion path",
-  );
+export async function verifySaveMenu(page, phase = () => {}) {
   phase("save menu: entry");
   const trigger = page.getByRole("button", {
     name: "More save options",
@@ -121,31 +112,22 @@ export async function verifySaveMenu(
   await trigger.press("ArrowDown");
   phase("save menu: first ArrowDown returned");
   await copy.waitFor();
-  if (assertionPath === "batch") {
-    phase("save menu: Copy visible, before text collection");
-    assert.deepEqual(await menu.getByRole("menuitem").allTextContents(), [
-      "Copy bank XML to clipboard",
-      "Re-sign Bank",
-    ]);
-    phase("save menu: text collection passed");
-  } else {
-    phase("save menu: Copy visible, before named-item count");
-    const items = menu.getByRole("menuitem");
-    assert.equal(await items.count(), 2);
-    phase("save menu: named-item count passed");
-    await copy.and(items.nth(0)).waitFor();
-    phase("save menu: named Copy at first position visible");
-    assert.equal(await copy.textContent(), "Copy bank XML to clipboard");
-    phase("save menu: scalar Copy text passed");
-    const resign = menu.getByRole("menuitem", {
-      name: "Re-sign Bank",
-      exact: true,
-    });
-    await resign.and(items.nth(1)).waitFor();
-    phase("save menu: named Re-sign at second position visible");
-    assert.equal(await resign.textContent(), "Re-sign Bank");
-    phase("save menu: scalar Re-sign text passed");
-  }
+  phase("save menu: Copy visible, before named-item count");
+  const items = menu.getByRole("menuitem");
+  assert.equal(await items.count(), 2);
+  phase("save menu: named-item count passed");
+  await copy.and(items.nth(0)).waitFor();
+  phase("save menu: named Copy at first position visible");
+  assert.equal(await copy.textContent(), "Copy bank XML to clipboard");
+  phase("save menu: scalar Copy text passed");
+  const resign = menu.getByRole("menuitem", {
+    name: "Re-sign Bank",
+    exact: true,
+  });
+  await resign.and(items.nth(1)).waitFor();
+  phase("save menu: named Re-sign at second position visible");
+  assert.equal(await resign.textContent(), "Re-sign Bank");
+  phase("save menu: scalar Re-sign text passed");
   const triggerBounds = await trigger.boundingBox();
   const menuBounds = await menu.boundingBox();
   assert(triggerBounds && menuBounds);

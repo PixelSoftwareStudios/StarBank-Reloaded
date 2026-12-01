@@ -17,3 +17,13 @@ On 2026-11-27, the production renderer with the real WASM engine passed file-dro
 The final focused drop cases passed in all three engines. Scoped Biome and the Vite build passed. Local WebKit used the matching Playwright 1.61.1 fallback.
 
 Hosted run `46070257018` at `8645c76` passed all 11 jobs. Its frontend job ran the synthetic file-drop cases added in `ef73610` through the real WASM engine in Chromium 159.0.8154.6, Firefox 159.0 and WebKit 27.2. [Hosted browser job](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46070257018/job/140745222566)
+
+## Save-menu Firefox test queries
+
+WP-12 / REQ-UI-07 and WP-14 / REQ-WEB-02. Preserve exact menu cardinality, order, role/name, literal text, visibility, geometry, keyboard dismissal and activation, clipboard bytes, opening backup and dirty Raw state. Change only the test query implementation; keep the application, browser pins, timeouts and full-workflow inputs unchanged.
+
+At `88c86f9`, hosted run `46567653595` finished fourteen successful jobs and one failed browser job. Full Chromium passed. Both full Firefox and an independent fresh Firefox process crashed after the Copy menu item became visible, at the batched `allTextContents()` query. A third fresh Firefox process passed the equally strict individual role/name/order/text assertions at 1280×720 with full preferences, a dirty committed value and an unapplied Raw draft. The page crash left the browser connected. This controlled comparison supports changing the query, without proving a native crash stack. [Browser comparison](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/actions/runs/46567653595/job/142370565665)
+
+Playwright tracks a Firefox 159 cross-JavaScript-world ARIA-reflection crash on the pinned stable generation. The menu's `aria-labelledby` and the batched query's main-world evaluation are consistent with that upstream failure; this remains an inference for this application. The permanent assertions use individual utility-world queries, retain both exact strings and positions, and remove the temporary comparison selector. No browser fork or dependency upgrade is required. [Upstream reproduction](https://github.com/microsoft/playwright/issues/44135) · [Upstream browser fix](https://github.com/microsoft/playwright/pull/43982)
+
+After the final cleanup, both the complete Chromium workflow and fresh Chromium menu case passed locally with Node 24.22.3 and Chromium 159.0.8154.6. Syntax, scoped Biome, inert import/argument guards and observer cleanup checks passed. The full final Firefox/WebKit workflows and breadcrumbs require a fresh CI run; the earlier failed run never reached WebKit or breadcrumbs. No retry or increased timeout is part of the fix.
