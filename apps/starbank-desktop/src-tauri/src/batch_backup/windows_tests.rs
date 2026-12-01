@@ -11,12 +11,16 @@ use std::{
 
 use starbank_backup::BackupIntegrity;
 use starbank_fs::{
-	BackupHealth, BackupVerification, CommitIntent, CommitOutcome, FileSnapshot, commit,
-	read_snapshot,
+	BackupHealth, BackupPlacement, BackupVerification, CommitIntent, CommitOutcome, FileSnapshot,
+	NativeBackupCatalog, backup_source, commit, read_snapshot,
 };
+use tauri::test::MockRuntime;
 
+use super::publication::WindowsBatchDestination;
 use super::*;
 use crate::inventory::scan_batch_fixture;
+
+mod managed;
 
 const FIXTURE_LIMIT: usize = 16 * 1024;
 const FIXTURE_BANKS: [(&str, &[u8]); 3] = [
@@ -45,10 +49,11 @@ fn adjacent_batch_publishes_verified_pairs_and_preserves_sources_and_existing_pa
 		.map(|member| (member.id.clone(), member.authority.path().to_owned()))
 		.collect::<Vec<_>>();
 	let mut writer = catalog();
+	let mut destination = WindowsBatchDestination::<MockRuntime>::Adjacent;
 	let report = execute(
 		plan.members,
 		|| None,
-		|bank, directories| create_one(&mut writer, bank, BackupPlacement::Adjacent, directories),
+		|bank, directories| destination.create_one(&mut writer, bank, directories),
 	)
 	.report;
 	drop(writer);
@@ -97,6 +102,7 @@ fn cancelling_after_a_verified_adjacent_pair_skips_remaining_members_and_release
 	let lease = service.begin().expect("start batch");
 	assert!(matches!(service.begin(), Err(BatchBackupError::Busy)));
 	let mut writer = catalog();
+	let mut destination = WindowsBatchDestination::<MockRuntime>::Adjacent;
 	let mut attempts = 0;
 	let executed = execute(
 		plan.members,
@@ -108,7 +114,7 @@ fn cancelling_after_a_verified_adjacent_pair_skips_remaining_members_and_release
 		},
 		|bank, directories| {
 			attempts += 1;
-			let entry = create_one(&mut writer, bank, BackupPlacement::Adjacent, directories);
+			let entry = destination.create_one(&mut writer, bank, directories);
 			assert_eq!(entry.outcome, BatchOutcome::Created);
 			service
 				.cancel()
@@ -166,10 +172,11 @@ fn adjacent_batch_refuses_a_replacement_at_the_frozen_source_path() -> Result<()
 	assert_eq!(fs::metadata(&source)?.created()?, original_created);
 	let expected_names = directory_names(&root)?;
 	let mut writer = catalog();
+	let mut destination = WindowsBatchDestination::<MockRuntime>::Adjacent;
 	let executed = execute(
 		plan.members,
 		|| None,
-		|bank, directories| create_one(&mut writer, bank, BackupPlacement::Adjacent, directories),
+		|bank, directories| destination.create_one(&mut writer, bank, directories),
 	);
 	assert!(executed.reviews.is_empty());
 	let report = executed.report;

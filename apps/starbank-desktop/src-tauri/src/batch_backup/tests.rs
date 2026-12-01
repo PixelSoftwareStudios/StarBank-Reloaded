@@ -1,4 +1,5 @@
 use super::*;
+use starbank_fs::backup_source;
 
 #[test]
 fn only_one_batch_lease_runs_and_cancellation_does_not_leak_to_next_batch() {
@@ -36,6 +37,8 @@ fn renderer_can_select_inventory_ids_and_fixed_destinations_only() {
 #[test]
 fn reports_current_member_effect_and_stops_before_starting_another_after_cancel()
 -> std::io::Result<()> {
+	use super::publication::create_one;
+	use starbank_fs::{BackupPlacement, NativeBackupCatalog};
 	use std::{fs, num::NonZeroUsize};
 
 	let fixture = tempfile::tempdir()?;

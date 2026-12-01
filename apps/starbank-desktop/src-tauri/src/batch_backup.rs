@@ -9,23 +9,21 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use starbank_backup::{BackupError, RecordFailure};
-use starbank_fs::{
-	BackupPlacement, CommitIssue, NativeBackupCatalog, NativeBackupError, StorageError,
-	backup_source,
-};
-use tauri::{AppHandle, Manager as _, State, WebviewWindow};
+use starbank_fs::{CommitIssue, StorageError};
+use tauri::{Manager as _, State, WebviewWindow};
 
 use crate::{
-	backup,
 	commands::DesktopEngine,
-	inventory::{InventoryBatch, InventoryBatchMember, InventoryError, InventoryService},
+	inventory::{InventoryBatchMember, InventoryError, InventoryService},
 	save::confirm,
 };
 
 mod placement;
+mod publication;
 mod review;
 
 use placement::{BatchBackupCapability, BatchBackupPlacement};
+use publication::publish;
 use review::{
 	BatchBackupReview, BatchReviewTarget, CompletedReview, ReviewEvidence, ReviewKind, ReviewRows,
 	SharedDirectories,
@@ -260,67 +258,6 @@ pub(crate) fn review_batch_backup(
 	batch.review(window.label(), target)
 }
 
-fn publish(
-	app: &AppHandle,
-	plan: InventoryBatch,
-	placement: BatchBackupPlacement,
-	cancellation: &AtomicBool,
-) -> ExecutedBatch {
-	let inventory = app.state::<InventoryService>();
-	let engine = app.state::<DesktopEngine>();
-	let generation = plan.generation;
-	let mut managed = None;
-	execute(
-		plan.members,
-		|| {
-			if cancellation.load(Ordering::Acquire) {
-				Some(BatchOutcome::Cancelled)
-			} else if inventory.validate_batch_generation(generation).is_err() {
-				Some(BatchOutcome::InventoryChanged)
-			} else {
-				None
-			}
-		},
-		|member, directories| {
-			let Ok(mut session) = engine.engine.lock() else {
-				return EntryResult::plain(BatchOutcome::Rejected);
-			};
-			// Recheck after the engine lock, before authorizing any backup output.
-			if cancellation.load(Ordering::Acquire) {
-				return EntryResult::plain(BatchOutcome::Cancelled);
-			}
-			if inventory.validate_batch_generation(generation).is_err() {
-				return EntryResult::plain(BatchOutcome::InventoryChanged);
-			}
-			#[cfg(not(windows))]
-			if member.authority.validate().is_err() {
-				return EntryResult::plain(BatchOutcome::SourceUnavailable);
-			}
-			let Ok(catalog) = backup::catalog(&mut session) else {
-				return EntryResult::plain(BatchOutcome::Rejected);
-			};
-			let destination = match placement {
-				BatchBackupPlacement::Adjacent => {
-					catalog.set_managed_directory(None);
-					BackupPlacement::Adjacent
-				}
-				BatchBackupPlacement::Managed => {
-					match managed
-						.get_or_insert_with(|| crate::backup_location::backup_folder(app, true))
-					{
-						Ok(folder) => {
-							folder.authorize(catalog);
-							BackupPlacement::Managed(folder.path())
-						}
-						Err(_) => return EntryResult::plain(BatchOutcome::Rejected),
-					}
-				}
-			};
-			create_one(catalog, member, destination, directories)
-		},
-	)
-}
-
 struct ExecutedBatch {
 	report: BatchBackupReport,
 	reviews: ReviewRows,
@@ -409,41 +346,6 @@ fn execute(
 		});
 	}
 	ExecutedBatch { report, reviews }
-}
-
-fn create_one(
-	catalog: &mut NativeBackupCatalog,
-	member: &InventoryBatchMember,
-	placement: BackupPlacement<'_>,
-	directories: &mut SharedDirectories,
-) -> EntryResult {
-	#[cfg(windows)]
-	let source_guard = {
-		if !matches!(placement, BackupPlacement::Adjacent) {
-			return EntryResult::plain(BatchOutcome::Rejected);
-		}
-		// Authorize the held source before the catalog rechecks the actual read and write opens.
-		let Ok(guard) = member.authority.hold_current() else {
-			return EntryResult::plain(BatchOutcome::SourceUnavailable);
-		};
-		guard
-	};
-	let Ok(source) = backup_source(member.authority.path()) else {
-		return EntryResult::plain(BatchOutcome::SourceUnavailable);
-	};
-	#[cfg(windows)]
-	let result = catalog.create_guarded_adjacent(&source, &source_guard);
-	#[cfg(not(windows))]
-	let result = catalog.create(&source, placement);
-	match result {
-		Ok(id) => EntryResult {
-			outcome: BatchOutcome::Created,
-			backup_name: leaf_name(id.path()),
-			review: None,
-		},
-		Err(NativeBackupError::Policy(error)) => review_policy_error(*error, directories),
-		Err(_) => EntryResult::plain(BatchOutcome::Rejected),
-	}
 }
 
 fn review_policy_error(

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-// Keep Windows disabled until held-source snapshot and sidecar creation are qualified.
+// Adjacent Windows copies use the qualified held-source publication path.
 const WINDOWS_ADJACENT_BATCH_QUALIFIED: bool = true;
 
 #[derive(Clone, Copy, Deserialize)]
@@ -24,6 +24,7 @@ impl BatchBackupPlacement {
 pub(crate) enum BatchBackupCapability {
 	Unavailable,
 	AdjacentOnly,
+	AdjacentAndDefaultManaged,
 	ManagedAndAdjacent,
 }
 
@@ -31,6 +32,8 @@ impl BatchBackupCapability {
 	pub(super) const fn current() -> Self {
 		if cfg!(any(target_os = "macos", target_os = "linux")) {
 			Self::ManagedAndAdjacent
+		} else if crate::backup::windows_default_managed_backups_qualified() {
+			Self::AdjacentAndDefaultManaged
 		} else if cfg!(windows) && WINDOWS_ADJACENT_BATCH_QUALIFIED {
 			Self::AdjacentOnly
 		} else {
@@ -42,7 +45,7 @@ impl BatchBackupCapability {
 		match self {
 			Self::Unavailable => false,
 			Self::AdjacentOnly => matches!(placement, BatchBackupPlacement::Adjacent),
-			Self::ManagedAndAdjacent => true,
+			Self::AdjacentAndDefaultManaged | Self::ManagedAndAdjacent => true,
 		}
 	}
 }
@@ -53,12 +56,20 @@ mod tests {
 
 	#[test]
 	fn capability_reports_and_enforces_each_placement() {
-		use BatchBackupCapability::{AdjacentOnly, ManagedAndAdjacent, Unavailable};
+		use BatchBackupCapability::{
+			AdjacentAndDefaultManaged, AdjacentOnly, ManagedAndAdjacent, Unavailable,
+		};
 		use BatchBackupPlacement::{Adjacent, Managed};
 
 		for (capability, tag, adjacent, managed) in [
 			(Unavailable, "unavailable", false, false),
 			(AdjacentOnly, "adjacent_only", true, false),
+			(
+				AdjacentAndDefaultManaged,
+				"adjacent_and_default_managed",
+				true,
+				true,
+			),
 			(ManagedAndAdjacent, "managed_and_adjacent", true, true),
 		] {
 			assert_eq!(
@@ -74,6 +85,8 @@ mod tests {
 	fn shipping_capability_preserves_each_platform_placement_scope() {
 		let expected = if cfg!(any(target_os = "macos", target_os = "linux")) {
 			"managed_and_adjacent"
+		} else if crate::backup::windows_default_managed_backups_qualified() {
+			"adjacent_and_default_managed"
 		} else if cfg!(windows) {
 			"adjacent_only"
 		} else {

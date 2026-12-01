@@ -34,6 +34,13 @@ mod windows_history;
 // Qualified adjacent history does not enable managed backups or replacement.
 const WINDOWS_ADJACENT_HISTORY_QUALIFIED: bool = true;
 
+// Enable only after the default-folder desktop acceptance cases pass on NTFS.
+const WINDOWS_DEFAULT_MANAGED_BACKUPS_QUALIFIED: bool = false;
+
+pub(crate) const fn windows_default_managed_backups_qualified() -> bool {
+	cfg!(windows) && WINDOWS_DEFAULT_MANAGED_BACKUPS_QUALIFIED
+}
+
 #[tauri::command]
 pub(crate) fn can_browse_bank_backups() -> bool {
 	can_export_bank() || (cfg!(windows) && WINDOWS_ADJACENT_HISTORY_QUALIFIED)
