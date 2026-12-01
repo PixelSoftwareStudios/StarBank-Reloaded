@@ -374,7 +374,7 @@ export function cancelGtkDirtyOpen() {
 
 /** Discards through the real three-button GTK dirty-document confirmation. */
 export function discardGtkDirtyOpen() {
-  // On Noble's GTK 3.24.41 this RFD dialog focuses its first button, Save.
+  // On Noble's GTK 3.24.41 this dialog focuses its first button, Save.
   // Tab moves to Discard in the Save, Discard, Cancel order and Space activates it.
   return respondToGtkPrompt(dirtyOpenTitle, "Tab", "space");
 }

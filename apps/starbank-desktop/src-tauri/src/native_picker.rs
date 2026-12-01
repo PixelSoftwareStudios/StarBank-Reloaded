@@ -9,7 +9,7 @@ use tauri::WebviewWindow;
 
 #[cfg(target_os = "linux")]
 mod linux;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows))]
 mod registry;
 
 pub(crate) type PickerError = starbank_dialog::DialogError;
@@ -110,7 +110,7 @@ async fn file(dialog: FileDialog, action: FileAction) -> Result<Option<FileHandl
 	let (window, request) = dialog.request(action)?;
 	#[cfg(target_os = "linux")]
 	let result = linux::file(&window, request).await;
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(any(target_os = "macos", windows))]
 	let result = registry::file(&window, request).await;
 	result.map(|path| path.map(FileHandle))
 }
@@ -154,7 +154,7 @@ async fn prompt(
 	}
 	#[cfg(target_os = "linux")]
 	let result = linux::prompt(window, request).await;
-	#[cfg(not(target_os = "linux"))]
+	#[cfg(any(target_os = "macos", windows))]
 	let result = registry::prompt(window, request).await;
 	result.unwrap_or(PromptChoice::Cancel)
 }

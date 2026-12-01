@@ -122,7 +122,7 @@ external-signing cases, rather than four total application sessions. Both runs
 completed all thirteen jobs successfully, including their separate resource
 measurements and owned package/helper cleanup.
 
-The [native picker dispatcher](../../apps/starbank-desktop/src-tauri/src/native_picker.rs)
+At those revisions, the [native picker dispatcher](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/blob/7e0de693eb7bba5bfcb6a1a71b70e56583a68155/apps/starbank-desktop/src-tauri/src/native_picker.rs)
 routes all seven existing picker construction sites through the opt-in Linux
 GTK methods; other platforms retain their prior native calls. The implementation
 checks ownership/setup before constructing the Native chooser, caches one
@@ -132,9 +132,9 @@ disabled; the default application settings remain unchanged. Setup failures are
 typed errors mapped to the existing unavailable result, while cancellation stays
 `Ok(None)`. Routing all seven sites is implementation scope, not a claim that
 each site has separate installed interaction coverage.
-[Context and proxy](../../third_party/rfd/src/backend/gtk3/picker_display.rs) ·
-[Error contract](../../third_party/rfd/src/gtk_picker_error.rs) ·
-[RFD verification](../../third_party/verification/rfd/README.md)
+[Context and proxy](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/blob/7e0de693eb7bba5bfcb6a1a71b70e56583a68155/third_party/rfd/src/backend/gtk3/picker_display.rs) ·
+[Error contract](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/blob/7e0de693eb7bba5bfcb6a1a71b70e56583a68155/third_party/rfd/src/gtk_picker_error.rs) ·
+[RFD verification](https://github.com/PixelSoftwareStudios/StarBank-Reloaded/blob/7e0de693eb7bba5bfcb6a1a71b70e56583a68155/third_party/verification/rfd/README.md)
 
 The [Location driver](../../apps/starbank-desktop/verification/linux-gtk-dialog.mjs)
 now sends a complete ordinary Slash press/release before its first native

@@ -23,13 +23,11 @@ members = [
     "crates/platform/starbank-instance",
 ]
 resolver = "3"
-exclude = ["third_party/glib", "third_party/rfd"]
+exclude = ["third_party/glib"]
 
 [patch.crates-io]
 # Exact GLib 0.18.5 source with the upstream RUSTSEC-2024-0429 fix.
 glib = { path = "third_party/glib" }
-# Exact RFD 0.17.2 source with the GTK chooser, filename and list ownership fixes.
-rfd = { path = "third_party/rfd" }
 
 [workspace.package]
 version = "0.1.0"
