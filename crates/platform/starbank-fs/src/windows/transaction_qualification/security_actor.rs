@@ -1,4 +1,4 @@
-//! Preopened WRITE_DAC diagnostic on owned NTFS files under independently reduced actors.
+//! WRITE_DAC diagnostics on owned NTFS files under independently reduced actors.
 //!
 //! Acceptance: fresh bridge-only set/read control; then actor handle opens before TxF.
 //! Only prewrite refusal or active-set refusal with verified unchanged security can
@@ -30,6 +30,9 @@ enum Observation {
 	WriterRefusedBeforeWrite {
 		code: i32,
 	},
+	OpenRefusedAndCommitVerified {
+		code: i32,
+	},
 	SetRefusedAndCommitVerified {
 		code: u32,
 	},
@@ -38,23 +41,48 @@ enum Observation {
 		selected_metadata_consistent: bool,
 	},
 }
+
+#[derive(Clone, Copy)]
+enum OpeningPhase {
+	Preopened,
+	Postlock,
+}
+
+impl OpeningPhase {
+	fn label(self) -> &'static str {
+		match self {
+			Self::Preopened => "preopened",
+			Self::Postlock => "postlock",
+		}
+	}
+}
+
+enum Attempt {
+	OpenRefused(i32),
+	Set(SetResult),
+}
+
 impl Observation {
 	fn qualified(&self) -> bool {
 		!matches!(self, Self::SecurityMutationObserved { .. })
 	}
-	fn report(&self) {
+	fn report(&self, phase: OpeningPhase) {
+		let phase = phase.label();
 		match self {
 			Self::WriterRefusedBeforeWrite { code } => eprintln!(
-				"TxF preopened DACL actor: boundary=prewrite_refusal native_error={code} qualified=true replacement_completed=false"
+				"TxF {phase} DACL actor: boundary=prewrite_refusal native_error={code} qualified=true replacement_completed=false"
+			),
+			Self::OpenRefusedAndCommitVerified { code } => eprintln!(
+				"TxF {phase} DACL actor: boundary=active_open_exclusion native_error={code} qualified=true replacement_completed=true released_reopen_control=true"
 			),
 			Self::SetRefusedAndCommitVerified { code } => eprintln!(
-				"TxF preopened DACL actor: boundary=active_set_exclusion native_error={code} qualified=true replacement_completed=true"
+				"TxF {phase} DACL actor: boundary=active_set_exclusion native_error={code} qualified=true replacement_completed=true"
 			),
 			Self::SecurityMutationObserved {
 				marker_survived,
 				selected_metadata_consistent,
 			} => eprintln!(
-				"TxF preopened DACL actor: boundary=unsupported_security_mutation qualified=false marker_survived={marker_survived} selected_metadata_consistent={selected_metadata_consistent}"
+				"TxF {phase} DACL actor: boundary=unsupported_security_mutation qualified=false marker_survived={marker_survived} selected_metadata_consistent={selected_metadata_consistent}"
 			),
 		}
 	}
@@ -73,7 +101,7 @@ fn local_ntfs_transactional_preopened_dacl_actor_preserves_or_refuses_change()
 		let observed = actor::with_actor(&fixture.target, fixture.metadata.security(), |actor| {
 			active(&fixture, actor)
 		})?;
-		observed.report();
+		observed.report(OpeningPhase::Preopened);
 		if !observed.qualified() {
 			return Err(io::Error::other(
 				"preopened DACL diagnostic qualified=false; concurrent security mutation remains unsupported",
@@ -83,6 +111,115 @@ fn local_ntfs_transactional_preopened_dacl_actor_preserves_or_refuses_change()
 		Ok(())
 	})?;
 	temporary.close()?;
+	Ok(())
+}
+
+#[test]
+#[ignore = "native NTFS diagnostic; active security mutation deliberately fails strict qualification"]
+fn local_ntfs_transactional_postlock_dacl_actor_refuses_change() -> Result<(), Box<dyn Error>> {
+	let temporary = tempfile::tempdir()?;
+	let root = prepare_reduced_fixture(&temporary)?;
+	with_reduced_token(move || {
+		let control = Fixture::seed(&root, "postlock-dacl-control")?;
+		bridge_control(&control)?;
+		let fixture = Fixture::seed(&root, "postlock-dacl-transaction")?;
+		let observed = postlock(&fixture)?;
+		observed.report(OpeningPhase::Postlock);
+		if !observed.qualified() {
+			return Err(io::Error::other(
+				"postlock DACL diagnostic qualified=false; concurrent security mutation remains unsupported",
+			)
+			.into());
+		}
+		Ok(())
+	})?;
+	temporary.close()?;
+	Ok(())
+}
+
+fn postlock(fixture: &Fixture) -> io::Result<Observation> {
+	let target = &fixture.target;
+	let transaction = handle::Transaction::begin().map_err(io::Error::other)?;
+	let writer = match target.checked_writer(&transaction, fixture.opening.fingerprint()) {
+		Ok(writer) => writer,
+		Err(error) => return Err(abort_before_join(transaction, io::Error::other(error))),
+	};
+	let prepared = prepare(target, &fixture.opening, &writer);
+	drop(writer);
+	if let Err(error) = prepared {
+		return Err(abort_before_join(transaction, error));
+	}
+	// The transaction moves into the controller, which waits for open only after it owns
+	// teardown. Even admission timeout resolves the transaction before with_client joins.
+	actor::with_client(target, move |actor| {
+		let attempt = match actor.opened() {
+			Ok(actor::Admission::Refused(code)) => Attempt::OpenRefused(code),
+			Ok(actor::Admission::Opened(security)) => {
+				if &security != fixture.metadata.security() {
+					return Err(abort_before_join(
+						transaction,
+						io::Error::other(
+							"postlock DACL admission observed changed security, qualified=false",
+						),
+					));
+				}
+				match actor.set_active() {
+					Ok(result) => Attempt::Set(result),
+					Err(error) => return Err(abort_before_join(transaction, error)),
+				}
+			}
+			Err(error) => return Err(abort_before_join(transaction, error)),
+		};
+		if !matches!(&attempt, Attempt::Set(SetResult::Applied(_)))
+			&& let Err(error) = unchanged_active(fixture)
+		{
+			return Err(abort_before_join(transaction, error));
+		}
+		transaction
+			.commit()
+			.map_err(|error| io::Error::other(format!("postlock DACL probe commit: {error}")))?;
+		let metadata = metadata_after_commit(fixture)?;
+		match attempt {
+			Attempt::OpenRefused(code) => {
+				fixture
+					.metadata
+					.require_preserved(&metadata, fixture.metadata.basic_marker())?;
+				actor::with_actor(target, fixture.metadata.security(), |released| {
+					released_control(fixture, released, AFTER)
+				})?;
+				Ok(Observation::OpenRefusedAndCommitVerified { code })
+			}
+			Attempt::Set(SetResult::Refused(code)) => {
+				fixture
+					.metadata
+					.require_preserved(&metadata, fixture.metadata.basic_marker())?;
+				released_control(fixture, actor, AFTER)?;
+				Ok(Observation::SetRefusedAndCommitVerified { code })
+			}
+			Attempt::Set(SetResult::Applied(security)) => {
+				Ok(Observation::SecurityMutationObserved {
+					marker_survived: metadata.security() == &security,
+					selected_metadata_consistent: fixture
+						.metadata
+						.require_with_security(&metadata, &security)
+						.is_ok(),
+				})
+			}
+		}
+	})
+}
+
+fn unchanged_active(fixture: &Fixture) -> io::Result<()> {
+	let streams = fixture
+		.metadata
+		.require_active_view(&fixture.target.bridge, fixture.metadata.basic_marker())?;
+	let current = fixture
+		.target
+		.snapshot(&fixture.target.bridge)
+		.map_err(io::Error::other)?;
+	assert_eq!(current.bytes(), BEFORE);
+	assert_same_object(&fixture.opening, &current);
+	eprintln!("TxF postlock DACL actor: unchanged active view streams={streams:?}");
 	Ok(())
 }
 
@@ -134,7 +271,7 @@ fn active(fixture: &Fixture, actor: &actor::Client) -> io::Result<Observation> {
 		return Err(abort_before_join(transaction, error));
 	}
 	// Exact cut: checked data writer is closed; independently opened DACL handle and TxF live.
-	let result = match actor.set() {
+	let result = match actor.set_active() {
 		Ok(result) => result,
 		Err(error) => return Err(abort_before_join(transaction, error)),
 	};
@@ -149,15 +286,7 @@ fn active(fixture: &Fixture, actor: &actor::Client) -> io::Result<Observation> {
 	transaction
 		.commit()
 		.map_err(|error| io::Error::other(format!("DACL probe commit: {error}")))?;
-	let strict = target
-		.scope
-		.open_file(&target.leaf)
-		.map_err(io::Error::other)?;
-	let current = target.snapshot(&strict).map_err(io::Error::other)?;
-	assert_eq!(current.bytes(), AFTER);
-	assert_same_object(&fixture.opening, &current);
-	let metadata = MetadataSnapshot::read(&strict)?;
-	drop(strict);
+	let metadata = metadata_after_commit(fixture)?;
 	match result {
 		SetResult::Refused(code) => {
 			fixture
@@ -174,6 +303,18 @@ fn active(fixture: &Fixture, actor: &actor::Client) -> io::Result<Observation> {
 				.is_ok(),
 		}),
 	}
+}
+
+fn metadata_after_commit(fixture: &Fixture) -> io::Result<MetadataSnapshot> {
+	let strict = fixture
+		.target
+		.scope
+		.open_file(&fixture.target.leaf)
+		.map_err(io::Error::other)?;
+	let current = fixture.target.snapshot(&strict).map_err(io::Error::other)?;
+	assert_eq!(current.bytes(), AFTER);
+	assert_same_object(&fixture.opening, &current);
+	MetadataSnapshot::read(&strict)
 }
 
 fn prepare(target: &TxTarget, opening: &FileSnapshot, mut writer: &File) -> io::Result<()> {

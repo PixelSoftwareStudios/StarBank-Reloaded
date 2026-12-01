@@ -23,7 +23,20 @@ pub(super) enum SetResult {
 	Applied(SecuritySnapshot),
 }
 
+enum Phase {
+	Control,
+	Active,
+}
+
 pub(super) fn set(file: &File) -> io::Result<SetResult> {
+	set_for(file, Phase::Control)
+}
+
+pub(super) fn set_active(file: &File) -> io::Result<SetResult> {
+	set_for(file, Phase::Active)
+}
+
+fn set_for(file: &File, phase: Phase) -> io::Result<SetResult> {
 	let before = security::read(file)?;
 	let user = EffectiveToken::current()
 		.and_then(|token| token.user())
@@ -65,6 +78,11 @@ pub(super) fn set(file: &File) -> io::Result<SetResult> {
 			ptr::null_mut(),
 		)
 	};
+	if status == ERROR_SUCCESS && matches!(phase, Phase::Active) {
+		eprintln!(
+			"TxF DACL actor: SetSecurityInfo DWORD={status} boundary=accepted_active_set qualified=false readback=pending"
+		);
+	}
 	let after = security::read(file).map_err(|error| {
 		io::Error::other(format!(
 			"DACL actor SetSecurityInfo DWORD={status}; security readback failed, qualified=false: {error}"
