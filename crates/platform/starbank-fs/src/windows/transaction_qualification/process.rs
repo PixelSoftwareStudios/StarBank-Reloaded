@@ -129,13 +129,25 @@ fn local_ntfs_transaction_process_death_before_and_after_commit() -> Result<(), 
 }
 
 fn qualify(root: &Path, phase: Phase) -> Result<(), Box<dyn Error>> {
-	let fixture = Fixture::seed(root, SOURCE_DIRECTORY)?;
-	let root_scope = DirectoryScope::open_parent(root)?;
-	let opening = evidence::Artifact::create(root, &root_scope, OPENING_ARTIFACT, BEFORE)?;
-	let prepared = evidence::Artifact::create(root, &root_scope, PREPARED_ARTIFACT, AFTER)?;
+	let fixture = at(
+		"parent seed rich fixture",
+		Fixture::seed(root, SOURCE_DIRECTORY),
+	)?;
+	let root_scope = at("parent open held root", DirectoryScope::open_parent(root))?;
+	let opening = at(
+		"parent opening artifact",
+		evidence::Artifact::create(root, &root_scope, OPENING_ARTIFACT, BEFORE),
+	)?;
+	let prepared = at(
+		"parent prepared artifact",
+		evidence::Artifact::create(root, &root_scope, PREPARED_ARTIFACT, AFTER),
+	)?;
 	let mut nonce = [0; NONCE_BYTES];
 	getrandom::fill(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
-	let source = FileId::from(Identity::read(&fixture.target.bridge)?);
+	let source = FileId::from(at(
+		"parent read held source identity",
+		Identity::read(&fixture.target.bridge),
+	)?);
 	let parent = FileId::from(fixture.target.scope.identity);
 	let authorization = Authorization {
 		kind: MarkerKind::StarbankSyntheticTransactionV1,
@@ -148,15 +160,21 @@ fn qualify(root: &Path, phase: Phase) -> Result<(), Box<dyn Error>> {
 	};
 	let bytes = serde_json::to_vec(&authorization)?;
 	assert!(bytes.len() <= MAX_FRAME_BYTES);
-	let mut marker = std::fs::OpenOptions::new()
-		.write(true)
-		.create_new(true)
-		.open(root.join(MARKER))?;
-	marker.write_all(&bytes)?;
-	marker.sync_all()?;
+	let mut marker = at(
+		"parent create marker",
+		std::fs::OpenOptions::new()
+			.write(true)
+			.create_new(true)
+			.open(root.join(MARKER)),
+	)?;
+	at("parent write marker", marker.write_all(&bytes))?;
+	at("parent flush marker", marker.sync_all())?;
 	drop(marker);
-	let mut child = Worker::<ReadyFrame>::spawn(root, &nonce, launch())?;
-	let frame = child.ready()?;
+	let mut child = at(
+		"parent launch supervised child",
+		Worker::<ReadyFrame>::spawn(root, &nonce, launch()),
+	)?;
+	let frame = at("parent receive child ready frame", child.ready())?;
 	assert_eq!(frame.nonce, nonce);
 	assert_eq!(frame.phase, phase);
 	assert_eq!(frame.parent, parent);
@@ -246,4 +264,11 @@ fn names(scope: &DirectoryScope) -> io::Result<Vec<OsString>> {
 		.collect::<io::Result<Vec<_>>>()?;
 	names.sort();
 	Ok(names)
+}
+
+pub(super) fn at<T, E: std::fmt::Display>(
+	stage: &'static str,
+	result: Result<T, E>,
+) -> io::Result<T> {
+	result.map_err(|error| io::Error::other(format!("TxF process {stage}: {error}")))
 }

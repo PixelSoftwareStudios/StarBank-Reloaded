@@ -63,7 +63,8 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.stderr(Stdio::inherit())
-			.spawn()?;
+			.spawn()
+			.map_err(|error| operation_error("spawn exact owned test executable", error))?;
 		let (send, ready) = mpsc::channel();
 		let mut worker = Self {
 			child,
@@ -82,7 +83,10 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			)
 		};
 		if assigned == 0 {
-			return Err(io::Error::last_os_error());
+			return Err(operation_error(
+				"AssignProcessToJobObject",
+				io::Error::last_os_error(),
+			));
 		}
 		worker.input = worker.child.stdin.take();
 		let output = worker
@@ -98,8 +102,12 @@ impl<T: DeserializeOwned + Send + 'static> Worker<T> {
 			.input
 			.as_mut()
 			.ok_or_else(|| io::Error::other("missing worker stdin"))?;
-		input.write_all(&[launch.start_byte])?;
-		input.flush()?;
+		input
+			.write_all(&[launch.start_byte])
+			.map_err(|error| operation_error("write owned-child START gate", error))?;
+		input
+			.flush()
+			.map_err(|error| operation_error("flush owned-child START gate", error))?;
 		Ok(worker)
 	}
 
@@ -169,7 +177,10 @@ fn create_job() -> io::Result<OwnedHandle> {
 	// SAFETY: unnamed job, default token DACL, non-inherited handle, no privileges enabled.
 	let raw = unsafe { CreateJobObjectW(ptr::null(), ptr::null()) };
 	if raw.is_null() {
-		return Err(io::Error::last_os_error());
+		return Err(operation_error(
+			"CreateJobObjectW",
+			io::Error::last_os_error(),
+		));
 	}
 	// SAFETY: successful creation transferred one owned job handle.
 	let job = unsafe { OwnedHandle::from_raw_handle(raw) };
@@ -185,7 +196,10 @@ fn create_job() -> io::Result<OwnedHandle> {
 		)
 	};
 	if result == 0 {
-		return Err(io::Error::last_os_error());
+		return Err(operation_error(
+			"SetInformationJobObject kill-on-close",
+			io::Error::last_os_error(),
+		));
 	}
 	Ok(job)
 }
@@ -211,4 +225,11 @@ fn read_frame<T: DeserializeOwned>(
 	Err(io::Error::other(
 		"worker exited or exceeded its bounded output without a ready frame",
 	))
+}
+
+fn operation_error(operation: &'static str, error: io::Error) -> io::Error {
+	io::Error::new(
+		error.kind(),
+		format!("owned test child {operation}: {error}"),
+	)
 }

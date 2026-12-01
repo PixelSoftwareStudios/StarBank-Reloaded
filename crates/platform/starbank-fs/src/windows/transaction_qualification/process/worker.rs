@@ -3,7 +3,7 @@ use super::super::{handle, seek_start};
 use super::{
 	AFTER, Authorization, BANK_NAME, BEFORE, DirectoryScope, FIXTURE_ENV, FRAME_PREFIX, FileId,
 	Identity, MARKER, MAX_FRAME_BYTES, NONCE_BYTES, NONCE_ENV, Nonce, OPENING_ARTIFACT,
-	PREPARED_ARTIFACT, Phase, ROOT_PREFIX, ReadyFrame, SOURCE_DIRECTORY, START_BYTE, TxTarget,
+	PREPARED_ARTIFACT, Phase, ROOT_PREFIX, ReadyFrame, SOURCE_DIRECTORY, START_BYTE, TxTarget, at,
 	names, snapshot_file, with_reduced_token,
 };
 use sha2::{Digest as _, Sha256};
@@ -41,11 +41,14 @@ fn transaction_process_worker() -> Result<(), Box<dyn Error>> {
 	}
 	// Process creation does not stand in for reduced-token admission in this new process.
 	with_reduced_token(move || {
-		if root.canonicalize()? != root {
+		if at("child canonicalize owned root", root.canonicalize())? != root {
 			return Err(io::Error::other("transaction root must be canonical").into());
 		}
-		let scope = DirectoryScope::open_parent(&root)?;
-		let marker = scope.open_file(std::ffi::OsStr::new(MARKER))?;
+		let scope = at("child open held root", DirectoryScope::open_parent(&root))?;
+		let marker = at(
+			"child relative open marker",
+			scope.open_file(std::ffi::OsStr::new(MARKER)),
+		)?;
 		let marker = snapshot_file(
 			&marker,
 			&scope,
@@ -62,39 +65,52 @@ fn transaction_process_worker() -> Result<(), Box<dyn Error>> {
 		.map(OsString::from);
 		expected_names.sort();
 		if authorization.nonce != nonce
-			|| names(&scope)? != expected_names
+			|| at("child enumerate held root", names(&scope))? != expected_names
 			|| authorization.original_sha256 != <[u8; 32]>::from(Sha256::digest(BEFORE))
 			|| authorization.prepared_sha256 != <[u8; 32]>::from(Sha256::digest(AFTER))
 		{
 			return Err(io::Error::other("transaction worker authorization failed").into());
 		}
-		let target = TxTarget::open(&root.join(SOURCE_DIRECTORY).join(BANK_NAME))?;
+		let target = at(
+			"child open held source",
+			TxTarget::open(&root.join(SOURCE_DIRECTORY).join(BANK_NAME)),
+		)?;
 		if FileId::from(target.scope.identity) != authorization.parent
 			|| FileId::from(Identity::read(&target.bridge)?) != authorization.source
-			|| names(&target.scope)? != [OsString::from(BANK_NAME)]
+			|| at("child enumerate held source parent", names(&target.scope))?
+				!= [OsString::from(BANK_NAME)]
 		{
 			return Err(io::Error::other("transaction worker source binding failed").into());
 		}
-		let opening = target.snapshot(&target.bridge)?;
+		let opening = at(
+			"child read opening snapshot",
+			target.snapshot(&target.bridge),
+		)?;
 		if opening.bytes() != BEFORE
 			|| opening.fingerprint().sha256() != &authorization.original_sha256
 		{
 			return Err(io::Error::other("transaction worker opening bytes changed").into());
 		}
-		let transaction = handle::Transaction::begin_process_cut()?;
-		let mut writer = target.checked_writer(&transaction, opening.fingerprint())?;
-		seek_start(&writer)?;
-		writer.write_all(AFTER)?;
+		let transaction = at(
+			"child begin untimed transaction",
+			handle::Transaction::begin_process_cut(),
+		)?;
+		let mut writer = at(
+			"child admit transactional writer",
+			target.checked_writer(&transaction, opening.fingerprint()),
+		)?;
+		at("child seek transactional writer", seek_start(&writer))?;
+		at("child transactional write", writer.write_all(AFTER))?;
 		assert_eq!(writer.stream_position()?, AFTER.len() as u64);
-		handle::finish_at_cursor(&writer)?;
-		writer.sync_all()?;
+		at("child transactional EOF", handle::finish_at_cursor(&writer))?;
+		at("child flush transactional writer", writer.sync_all())?;
 		assert_eq!(target.snapshot(&writer)?.bytes(), AFTER);
 		assert_eq!(target.snapshot(&target.bridge)?.bytes(), BEFORE);
 		drop(writer);
 		match authorization.phase {
 			Phase::WriterClosedUncommitted => pause(&target, &authorization)?,
 			Phase::CommittedBeforeStrictRead => {
-				transaction.commit()?;
+				at("child commit transaction", transaction.commit())?;
 				pause(&target, &authorization)?;
 			}
 		}

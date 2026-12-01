@@ -1,5 +1,5 @@
 //! Read-only post-reap observations and pinned fixture recovery copies.
-use super::{DirectoryScope, Identity, MAX_BYTES, TxTarget, snapshot_file};
+use super::{DirectoryScope, Identity, MAX_BYTES, TxTarget, at, snapshot_file};
 use crate::{CommitIntent, CommitOutcome, FileSnapshot, StorageError, commit};
 use cap_primitives::fs::{OpenOptions, OpenOptionsExt as _};
 use std::{
@@ -38,11 +38,14 @@ impl Artifact {
 				)));
 			}
 		};
-		let held = scope
-			.open_file(OsStr::new(name))
-			.map_err(io::Error::other)?;
-		let snapshot =
-			snapshot_file(&held, scope, OsStr::new(name), MAX_BYTES).map_err(io::Error::other)?;
+		let held = at(
+			"artifact relative open for pin",
+			scope.open_file(OsStr::new(name)),
+		)?;
+		let snapshot = at(
+			"artifact pinned snapshot read",
+			snapshot_file(&held, scope, OsStr::new(name), MAX_BYTES),
+		)?;
 		assert_eq!(snapshot.bytes(), bytes);
 		assert_eq!(snapshot.fingerprint(), receipt.fingerprint());
 		Ok(Self {
