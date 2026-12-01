@@ -43,3 +43,54 @@ On the same clean source revision, the following Rust 1.100.0 command passed 32 
 ```sh
 cargo +1.100.0 test --offline --locked -p starbank-fs -p starbank-backup
 ```
+
+## Windows TxF protocol model
+
+`SaveBackupTxF.tla` is an opt-in candidate model for WP-07 and VO-05. It retains the save-with-policy-backup, save-without-policy-backup and restore cases. It models in-place publication through one transaction, so there is no displaced-file sibling. The default runner still selects the APFS model.
+
+```sh
+sh crates/platform/starbank-fs/verification/save-backup-model/run.sh /path/to/tla2tools.jar txf
+```
+
+| TxF transition | Boundary |
+| --- | --- |
+| `CapturePolicyBackup`, `RecordPolicyBackup` | Model the payload and sidecar required by `BackupCatalog::overwrite` or `restore`. A restore must confirm the selected backup. `NativeBackupEffect` separates any verified policy backup ID from the live commit outcome. [Backup policy](../../../../domain/starbank-backup/src/operations.rs) · [Native effect](../../src/backup_catalog.rs) |
+| `PersistEvidence` | Independently verify private opening and prepared copies, then persist the attempt record before any transacted mutation. This also applies when the backup policy is off or was satisfied by a prior save. The copies belong to the planned protocol and are separate from user-visible backup history. |
+| `PrepareTransaction`, `EnterCommitCall` | A live opening match abstracts checking the expected parent, file identity, security observation and digest inside the transaction. The transaction prepares the candidate without publishing it. An explicit abort plus fresh opening verification before the call maps to `RejectedUnchanged`; cancellation can also complete before the call. No cancellation, automatic rollback or retry can complete after entering the commit call. [Qualified opening check](../../src/windows/transaction_qualification.rs) |
+| `CommitConfirmed`, `CommitResultUnknown` | Keep actual modeled publication separate from confirmation. A call whose effect is unknown terminates as `CommitUncertain`, even if an external observer might later establish its outcome. A confirmed result enters a separate readback phase. |
+| `ExternalRace`, `VerifyStorage`, `PostCommitUncertain` | A later external writer may win before strict readback. Success requires confirmation and a readback of the candidate with its required identity, bytes and metadata. A mismatch leaves the external version and recorded evidence available. A later write after verified readback does not change what that readback established. The verified receipt has no displaced-file path. Today `CommitIssue` exposes one recorded location, so representing the evidence pair requires production receipt work. [Postcommit feasibility](../WINDOWS_TRANSACTION_FEASIBILITY.md#separate-postcommit-verification-candidate) · [Outcome types](../../src/contract.rs) |
+| `Crash`, `HostFinish`, `RetryBeforeReopen` | Process death loses editor acknowledgement. The pre-call cut and confirmed post-call cuts describe separate observations. A death during the commit call allows either live version and remains unqualified. Successful editor acknowledgement requires verified storage, and unfinished acknowledgement or uncertain storage requires a trusted reopen before another attempt. [Process-cut scope](../WINDOWS_TRANSACTION_FEASIBILITY.md#owned-writer-process-interruption-plan) |
+
+The model assumes reliable bounded identity, byte and required metadata observations, that the transaction excludes outside data writers from the successful inside check through commit return, and that the verified attempt record and copies survive the modeled process death. It allows one competing writer and one crash. It abstracts recovery cleanup, later attempts, ACL/stream races, physical power loss, storage cache behavior and transitional Windows support for TxF. The model neither implements a production writer nor proves its persistence, exclusion or device premises.
+
+Restore selection validation is an input premise: `Approve` marks restore approval as checked, so the selection invariant checks ordering after that assumed approval rather than detecting an invalid or stale selected backup. The exclusion premise also leaves out an external writer admitted after kernel publication but before the commit call returns; a real interruption during that interval must not infer that only the opening or prepared version can exist. Termination uses weak fairness over progress actions that include cancellation and process death. It does not prove normal kernel calls finish or that completion occurs without those terminal actions.
+
+### Observed model check
+
+On macOS 14.7.2 arm64 with Temurin Java 21.0.8, the checksum-verified TLA+ Tools 1.7.4 jar ran TLC 2.19 (revision `5a47802`) against `846edd04486e3a6d74d3c7bf9f80a0a425cc4e09` plus this model directory. Both normal configurations finished their temporal checks, emptied the queue and exited zero.
+
+| Model | Generated states | Distinct states | Depth |
+| --- | ---: | ---: | ---: |
+| APFS default | 568 | 298 | 11 |
+| Windows TxF candidate | 945 | 490 | 15 |
+
+All three APFS fault controls and all four TxF fault controls exited 12. The TxF traces reached the expected violations:
+
+| Fault | Invariant | Last step in the trace |
+| --- | --- | --- |
+| `SkipEvidence` | `TxBoundaryRequiresRecordedEvidence` | A save without policy backup entered `TxPrepared` with no attempt record. |
+| `IgnorePostCommitMismatch` | `VerifiedRequiresCandidateObservation` | A later external write won after confirmed commit, then readback accepted it as the candidate. |
+| `RollbackAfterCall` | `NoRollbackAfterCommitCall` | A fault replaced a confirmed publication with the opening version and reported an unchanged rejection. |
+| `BlindRetry` | `RetryRequiresReopen` | An unverified abort produced an uncertain outcome, then a retry was admitted without reopening. |
+
+Checked source SHA-256 values:
+
+| File | SHA-256 |
+| --- | --- |
+| `SaveBackup.tla` | `abb8277cee0c1bfa3b15d2aabfc223beb153dd5b75267e559969a293a8cfadda` |
+| `SaveBackup.cfg` | `61e6e80707a0172c69bd4b6d671937f40382c8a7531d35026e9982b7546ad076` |
+| `SaveBackupTxF.tla` | `d90f7d1726c3ef173e4d1530a8653730ea52628e44434e0d9595194467fb8633` |
+| `SaveBackupTxF.cfg` | `58dc54784e28d3186d9d7ca50570ed9ce6ebf6dcfbad0d655284502c7c921059` |
+| `run.sh` | `ecead4a8341dbb014c2f4b90dd03f62999766c13f72b26614bd52bcafd46be0d` |
+
+The completed model check establishes the stated bounded invariants. Native during-call process death, device durability and the production receipt and backup protocol still require separate qualification.

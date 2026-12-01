@@ -1,10 +1,15 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 1 ]; then
-    printf 'Usage: sh %s /path/to/tla2tools.jar\n' "$0" >&2
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    printf 'Usage: sh %s /path/to/tla2tools.jar [apfs|txf]\n' "$0" >&2
     exit 2
 fi
+case "${2:-apfs}" in
+    apfs) model=SaveBackup ;;
+    txf) model=SaveBackupTxF ;;
+    *) printf 'Unknown save model: %s\n' "$2" >&2; exit 2 ;;
+esac
 
 jar_dir=$(CDPATH='' cd -- "$(dirname -- "$1")" && pwd)
 jar="$jar_dir/$(basename -- "$1")"
@@ -18,7 +23,7 @@ if ! printf '%s  %s\n' "$expected_sha" "$jar" | shasum -a 256 -c >/dev/null; the
 fi
 
 run_dir=$(mktemp -d "${TMPDIR:-/tmp}/starbank-save-backup-model.XXXXXXXX")
-cp "$model_dir/SaveBackup.tla" "$model_dir/SaveBackup.cfg" "$run_dir/"
+cp "$model_dir/$model.tla" "$model_dir/$model.cfg" "$run_dir/"
 cd "$run_dir"
 printf 'TLC logs and state files are in %s\n' "$run_dir"
 
@@ -26,22 +31,22 @@ check() {
     run_name=$1
     java -XX:+UseParallelGC -Xmx512m -Djava.rmi.server.hostname=127.0.0.1 \
         -jar "$jar" -workers 1 -seed 1 -fp 0 -coverage 1 \
-        -metadir "$run_name-states" -config "$run_name.cfg" SaveBackup.tla \
+        -metadir "$run_name-states" -config "$run_name.cfg" "$model.tla" \
         > "$run_name.log" 2>&1
 }
 
-check SaveBackup || { cat SaveBackup.log >&2; exit 1; }
-if ! grep -F 'Model checking completed. No error has been found.' SaveBackup.log; then
-    cat SaveBackup.log >&2
+check "$model" || { cat "$model.log" >&2; exit 1; }
+if ! grep -F 'Model checking completed. No error has been found.' "$model.log"; then
+    cat "$model.log" >&2
     exit 1
 fi
-grep -E '^([[:digit:]]+ states generated,|The depth of the complete state graph search)' SaveBackup.log
+grep -E '^([[:digit:]]+ states generated,|The depth of the complete state graph search)' "$model.log"
 
 counterexample() {
     fault=$1
     invariant=$2
     sed "s/^CONSTANT Fault = \"None\"$/CONSTANT Fault = \"$fault\"/" \
-        SaveBackup.cfg > "$fault.cfg"
+        "$model.cfg" > "$fault.cfg"
     status=0
     check "$fault" || status=$?
     if [ "$status" -ne 12 ] || ! grep -Fq "Invariant $invariant is violated." "$fault.log"; then
@@ -51,6 +56,15 @@ counterexample() {
     printf 'Expected counterexample found for %s (%s)\n' "$fault" "$invariant"
 }
 
-counterexample SkipBackup ProtectedExchangeHasRecordedBackup
-counterexample IgnoreDisplacedConflict VerifiedAfterSyncAndBothObservations
+case "$model" in
+    SaveBackup)
+        counterexample SkipBackup ProtectedExchangeHasRecordedBackup
+        counterexample IgnoreDisplacedConflict VerifiedAfterSyncAndBothObservations
+        ;;
+    SaveBackupTxF)
+        counterexample SkipEvidence TxBoundaryRequiresRecordedEvidence
+        counterexample IgnorePostCommitMismatch VerifiedRequiresCandidateObservation
+        counterexample RollbackAfterCall NoRollbackAfterCommitCall
+        ;;
+esac
 counterexample BlindRetry RetryRequiresReopen
