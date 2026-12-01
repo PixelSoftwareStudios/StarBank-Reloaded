@@ -23,16 +23,31 @@ if ! printf '%s  %s\n' "$expected_sha" "$jar" | shasum -a 256 -c >/dev/null; the
 fi
 
 run_dir=$(mktemp -d "${TMPDIR:-/tmp}/starbank-save-backup-model.XXXXXXXX")
+mkdir "$run_dir/launcher"
+# The pinned jar advertises optional CommunityModules.jar, unused by these models.
+# Suppress only its missing manifest path warning; authored-source warnings fail.
+javac --release 21 -proc:none -implicit:none -Xlint:all,-path -Werror \
+    -classpath "$jar" -d "$run_dir/launcher" \
+    "$model_dir/StarbankTlcLoopback.java" "$model_dir/StarbankTlcLoopbackTest.java"
+java -classpath "$run_dir/launcher:$jar" StarbankTlcLoopbackTest
 cp "$model_dir/$model.tla" "$model_dir/$model.cfg" "$run_dir/"
 cd "$run_dir"
 printf 'TLC logs and state files are in %s\n' "$run_dir"
 
 check() {
     run_name=$1
-    java -XX:+UseParallelGC -Xmx512m -Djava.rmi.server.hostname=127.0.0.1 \
-        -jar "$jar" -workers 1 -seed 1 -fp 0 -coverage 1 \
+    check_status=0
+    java -XX:+UseParallelGC -Xmx512m \
+        -classpath "$run_dir/launcher:$jar" StarbankTlcLoopback \
+        -workers 1 -seed 1 -fp 0 -coverage 1 \
         -metadir "$run_name-states" -config "$run_name.cfg" "$model.tla" \
-        > "$run_name.log" 2>&1
+        > "$run_name.log" 2>&1 || check_status=$?
+    if ! grep -Eq '^Starbank TLC RMI bound: 127\.0\.0\.1:[[:digit:]]+$' "$run_name.log"; then
+        printf 'Missing observed loopback RMI binding in %s\n' "$run_name.log" >&2
+        cat "$run_name.log" >&2
+        return 1
+    fi
+    return "$check_status"
 }
 
 check "$model" || { cat "$model.log" >&2; exit 1; }

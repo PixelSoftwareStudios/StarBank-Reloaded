@@ -4,7 +4,13 @@ This TLA+ model checks part of VO-05 under EVS-1. It covers one active-bank over
 
 ## Run
 
-Use the TLA+ Tools v1.7.4 release jar and Java 21. The script checks the jar SHA-256, uses TLC 2.19 with one worker, and writes the checked configurations, state files and logs to a fresh temporary directory. TLC 2.19 creates an ephemeral Java RMI listener for its local fingerprint table. The normal model and three counterexample checks require no external service.
+Use the TLA+ Tools v1.7.4 release jar and a Java 21 JDK; the executed toolchain below is Temurin 21.0.8+9. The script checks the jar SHA-256 before compilation, compiles only the two fixed Java verification sources into a private temporary directory, uses TLC 2.19 with one worker, and leaves the checked configurations, classes, state files and logs there for inspection. Set `TMPDIR` to task-owned temporary storage and remove that storage after the JVMs finish. No jar or compiled class belongs in the repository.
+
+TLC 2.19 exports its local fingerprint table through Java RMI. The fixed launcher sets the advertised hostname before initializing the RMI factory/export path, installs a global socket factory once, and only then invokes `TLC.main`. Every server socket binds explicitly to numeric IPv4 `127.0.0.1`; the factory checks and logs the actual bound address. Every client target must equal that literal before address/socket construction, and connection uses numeric address bytes and `Proxy.NO_PROXY`, without DNS or default SOCKS proxy selection. Installation or binding failures are fatal, and every model invocation must emit an observed loopback binding. There is no default-factory fallback or selectable launcher. The self-test exports a remote object, calls its stub, checks the server-observed client address and both socket-factory counters, then unexports it; a direct local invocation cannot satisfy it. It also rejects nonliteral/nonloopback targets, installs a rejecting default proxy selector to detect accidental proxy routing and restores it afterward, and verifies that a second factory installation fails.
+
+This restricts RMI exposure to the local host. Other local processes can still reach the ephemeral listener; it is neither authentication nor a network sandbox. Setting `java.rmi.server.hostname` alone would only affect advertised references, not restrict the bind address. The factory contract and initialization order follow [Java 21 RMI](https://docs.oracle.com/en/java/javase/21/docs/api/java.rmi/java/rmi/server/RMISocketFactory.html), [UnicastRemoteObject](https://docs.oracle.com/en/java/javase/21/docs/api/java.rmi/java/rmi/server/UnicastRemoteObject.html) and [JLS 12.4.1](https://docs.oracle.com/javase/specs/jls/se21/html/jls-12.html#jls-12.4.1); the pinned [TLC fingerprint superclass](https://github.com/tlaplus/tlaplus/blob/v1.7.4/tlatools/org.lamport.tlatools/src/tlc2/tool/fp/FPSet.java) uses that default export path.
+
+Compilation uses `--release 21 -proc:none -implicit:none -Xlint:all,-path -Werror`. Only path lint is excluded because the checksum-pinned jar manifest references the absent optional `CommunityModules.jar`, unused by these models; authored-source warnings remain fatal. The runner's fixed classpath separator supports its existing POSIX macOS/Linux execution, not Windows shell invocation. The normal model and three counterexample checks require no external service.
 
 ```sh
 sh crates/platform/starbank-fs/verification/save-backup-model/run.sh /path/to/tla2tools.jar
@@ -128,3 +134,33 @@ Checked source SHA-256 values for this execution:
 | `run.sh` | `6dfad679cb1d9a28cbe8bc9efcebbe13e5b0bac50ed61c8900ea25b356083598` |
 
 The evidence-persistence and restore-approval premises remain explicit. Production outcome/evidence-pair handling, actual interruption during native commit and device durability remain unqualified.
+
+### Loopback launcher — executed 2026-12-01
+
+On macOS 14.7.2 (23H311) arm64, Temurin JDK 21.0.8+9 compiled both fixed Java sources with the flags above. Each selector's real RMI self-test passed, observing both server and client factory routes and the server-reported peer `127.0.0.1`, while a default proxy selector that throws on selection remained installed. Both full suites were rerun after review identified and removed the default socket constructor's possible SOCKS route. All ten TLC invocations logged a checked server socket bound to `127.0.0.1`, including the seven fault controls and the reachability witness. Both runner commands exited zero. No model or configuration changed in this batch.
+
+| Normal model | Generated | Distinct | Depth | Result |
+| --- | ---: | ---: | ---: | --- |
+| APFS | 568 | 298 | 11 | Temporal checks completed, queue empty, exit 0 |
+| TxF | 1,077 | 559 | 16 | Temporal checks completed, queue empty, exit 0 |
+
+| Expected exit-12 run | Generated | Distinct | Depth | Named violation |
+| --- | ---: | ---: | ---: | --- |
+| APFS `SkipBackup` | 60 | 48 | 4 | `ProtectedExchangeHasRecordedBackup` |
+| APFS `IgnoreDisplacedConflict` | 266 | 163 | 7 | `VerifiedAfterSyncAndBothObservations` |
+| APFS `BlindRetry` | 117 | 78 | 5 | `RetryRequiresReopen` |
+| TxF `SkipEvidence` | 80 | 60 | 4 | `TxBoundaryRequiresRecordedEvidence` |
+| TxF `IgnorePostCommitMismatch` | 751 | 412 | 12 | `VerifiedRequiresCandidateObservation` |
+| TxF `RollbackAfterCall` | 586 | 324 | 10 | `NoRollbackAfterCommitCall` |
+| TxF `BlindRetry` | 504 | 282 | 9 | `RetryRequiresReopen` |
+| TxF `KernelReturnGapCrash`, `Fault = "None"` | 671 | 371 | 11 | `KernelReturnGapCrashNotReached` |
+
+The witness again ended `KernelPublishAndRelease` → `ExternalRace` → `Crash`; these early-stop counts are not complete state-space counts. The jar checksum and all four model/configuration hashes match the kernel-release execution above. Checked launcher/runner SHA-256 values:
+
+| File | SHA-256 |
+| --- | --- |
+| `StarbankTlcLoopback.java` | `63f5d44212cdf07d34d01ba1ce6f9941fe9b7600476408193e811f34af31e96c` |
+| `StarbankTlcLoopbackTest.java` | `49c6524003407dcdba176d0266cb9e8d5f46322c1de045d8c156f71e54b1eda8` |
+| `run.sh` | `58b14b4eb88c5ea7958d08f2362204b1a95a6b8e1030c977ee08897c0156ef4a` |
+
+The first strict compilation stopped on the optional manifest path warning before executing Java. After the narrow lint exclusion, the authorized local headless executions completed. Task-owned downloaded jar, classes, logs and state files were removed after recording the evidence and JVM retirement. This is local verification of the launcher and models; hosted CI execution remains separate evidence, and no native inside-syscall or durability claim follows.

@@ -20,7 +20,7 @@ jobs:
   checks:
     name: Source checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,6 +34,123 @@ jobs:
       - name: Test pinned NSIS cache preparation without binaries
         run: python3 -B apps/starbank-desktop/verification/test_prepare_windows_nsis.py
       - run: cargo run --locked -p starbank-source-check
+      - name: Set up pinned formal-verification JDK
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        timeout-minutes: 3
+        with:
+          distribution: temurin
+          java-version: '21.0.8+9'
+          java-package: jdk
+          architecture: x64
+          check-latest: false
+          cache-jdk: false
+          overwrite-settings: false
+          verify-signature: true
+      - name: Check APFS and TxF save models with loopback-only RMI
+        timeout-minutes: 6
+        shell: bash
+        run: |
+          exec python3 - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+          import shutil
+          import signal
+          import subprocess
+          import tempfile
+          import time
+
+          jar_url = "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
+          jar_sha = "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+          jar_limit = 16_777_216
+          model_runner = Path("crates/platform/starbank-fs/verification/save-backup-model/run.sh").resolve()
+          scratch = Path(tempfile.mkdtemp(prefix="starbank-formal-", dir=os.environ["RUNNER_TEMP"]))
+          scratch.chmod(0o700)
+          jar = scratch / "tla2tools.jar"
+          environment = dict(os.environ, TMPDIR=str(scratch))
+          active = None
+          interrupted = None
+
+          def on_signal(number, _frame):
+              global interrupted
+              interrupted = number
+
+          for number in (signal.SIGINT, signal.SIGTERM):
+              signal.signal(number, on_signal)
+
+          def group_exists(pid):
+              try:
+                  os.killpg(pid, 0)
+                  return True
+              except ProcessLookupError:
+                  return False
+
+          def kill_and_reap(process):
+              # Each child starts a fresh session; its PID is our owned group ID.
+              # A failed retirement may be retried by finally; never signal after reap.
+              if process.returncode is not None:
+                  return False
+              try:
+                  os.killpg(process.pid, signal.SIGKILL)
+              except ProcessLookupError:
+                  pass
+              except OSError:
+                  return False
+              try:
+                  process.wait(timeout=10)
+              except subprocess.TimeoutExpired:
+                  return False
+              deadline = time.monotonic() + 5
+              while group_exists(process.pid) and time.monotonic() < deadline:
+                  time.sleep(0.05)
+              return not group_exists(process.pid)
+
+          def run_owned(command, deadline):
+              global active
+              if interrupted is not None:
+                  raise RuntimeError(f"Formal verification interrupted by signal {interrupted}")
+              active = subprocess.Popen(command, env=environment, start_new_session=True)
+              while True:
+                  if interrupted is not None:
+                      raise RuntimeError(f"Formal verification interrupted by signal {interrupted}")
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0:
+                      raise TimeoutError("Formal verification exceeded its bounded runtime")
+                  # Linux WNOWAIT observes exit without releasing the owned PID/group ID.
+                  observed = os.waitid(os.P_PID, active.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                  if observed is not None:
+                      break
+                  time.sleep(min(0.1, remaining))
+              if not kill_and_reap(active):
+                  raise RuntimeError("Formal process group did not retire")
+              code = active.returncode
+              active = None
+              if code != 0:
+                  raise RuntimeError(f"Formal command exited {code}: {command[0]}")
+
+          try:
+              run_owned([
+                  "curl", "--fail", "--location", "--proto", "=https",
+                  "--proto-redir", "=https", "--connect-timeout", "10", "--max-time", "60",
+                  "--max-filesize", str(jar_limit),
+                  "--output", str(jar), jar_url,
+              ], time.monotonic() + 65)
+              if jar.stat().st_size > jar_limit:
+                  raise RuntimeError("TLA+ Tools download exceeds the 16 MiB limit")
+              if hashlib.sha256(jar.read_bytes()).hexdigest() != jar_sha:
+                  raise RuntimeError("TLA+ Tools 1.7.4 checksum mismatch")
+              # Both selectors share one global budget, including javac and self-tests.
+              deadline = time.monotonic() + 240
+              for model in ("apfs", "txf"):
+                  run_owned(["sh", str(model_runner), str(jar), model], deadline)
+          finally:
+              safe_to_clean = active is None or kill_and_reap(active)
+              if safe_to_clean:
+                  shutil.rmtree(scratch)
+              else:
+                  print(f"Retained formal scratch: owned process group did not retire: {scratch}", flush=True)
+                  raise RuntimeError("Refusing cleanup before owned process-group retirement")
+          PY
       - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-audit@0.22.2
