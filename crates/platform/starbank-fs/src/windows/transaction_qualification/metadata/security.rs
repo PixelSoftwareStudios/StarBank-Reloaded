@@ -45,12 +45,49 @@ const CONTROL_MASK: u16 = SE_OWNER_DEFAULTED
 const MAX_ACES: u32 = 32;
 
 #[derive(PartialEq, Eq)]
-pub(super) struct SecuritySnapshot {
+pub(in crate::windows::transaction_qualification) struct SecuritySnapshot {
 	owner: Vec<u8>,
 	group: Vec<u8>,
 	dacl: DaclSnapshot,
 	control: u16,
 	revision: u32,
+}
+
+impl SecuritySnapshot {
+	pub(in crate::windows::transaction_qualification) fn require_marker(
+		&self,
+		baseline: &Self,
+		descriptor: &crate::windows::stage_security::SecurityDescriptor,
+	) -> io::Result<()> {
+		let (mut present, mut defaulted) = (0, 0);
+		let mut dacl = ptr::null_mut();
+		// SAFETY: the owned descriptor remains live; all output slots are writable.
+		check_bool(unsafe {
+			GetSecurityDescriptorDacl(
+				descriptor.fixture_ptr(),
+				&mut present,
+				&mut dacl,
+				&mut defaulted,
+			)
+		})?;
+		if present == 0 || dacl.is_null() {
+			return Err(invalid("actor marker must contain a non-null DACL"));
+		}
+		// SAFETY: this SDK DACL borrows the still-live owned descriptor above.
+		let expected = unsafe { copy_dacl(dacl) }?;
+		if self.owner != baseline.owner
+			|| self.group != baseline.group
+			|| self.control != baseline.control
+			|| self.revision != baseline.revision
+			|| self.dacl != expected
+			|| self.dacl == baseline.dacl
+		{
+			return Err(invalid(
+				"actor security differs from exact DACL-only marker",
+			));
+		}
+		Ok(())
+	}
 }
 
 impl fmt::Debug for SecuritySnapshot {
@@ -139,7 +176,9 @@ pub(super) fn seed(file: &File) -> io::Result<()> {
 }
 
 /// Reads the requested security information through the held `READ_CONTROL` handle.
-pub(super) fn read(file: &File) -> io::Result<SecuritySnapshot> {
+pub(in crate::windows::transaction_qualification) fn read(
+	file: &File,
+) -> io::Result<SecuritySnapshot> {
 	let (mut owner, mut group, mut dacl, mut descriptor) = (
 		ptr::null_mut(),
 		ptr::null_mut(),

@@ -11,7 +11,7 @@
 //! arbitrary NTFS metadata, process termination or physical power-loss durability.
 
 mod ea;
-mod security;
+pub(super) mod security;
 mod streams;
 
 use super::{
@@ -159,6 +159,30 @@ pub(super) enum StreamObservation {
 }
 
 impl MetadataSnapshot {
+	pub(super) fn security(&self) -> &security::SecuritySnapshot {
+		&self.security
+	}
+
+	/// Observes an explicit external DACL marker without treating it as unchanged security.
+	pub(super) fn require_with_security(
+		&self,
+		current: &Self,
+		expected_security: &security::SecuritySnapshot,
+	) -> io::Result<()> {
+		if current.ea != self.ea
+			|| &current.security != expected_security
+			|| current.streams != self.streams
+			|| current.basic.created != self.basic.created
+			|| current.basic.attributes & !FILE_ATTRIBUTE_ARCHIVE
+				!= self.basic.attributes & !FILE_ATTRIBUTE_ARCHIVE
+		{
+			return Err(io::Error::other(
+				"selected metadata differs from explicit security observation",
+			));
+		}
+		Ok(())
+	}
+
 	pub(super) fn basic_marker(&self) -> BasicMarker {
 		BasicMarker {
 			created: self.basic.created,

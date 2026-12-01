@@ -31,6 +31,7 @@ mod metadata;
 mod metadata_actor;
 mod postcommit;
 mod process;
+mod security_actor;
 
 const BANK_NAME: &str = "Transactional É.SC2Bank";
 const ALTERNATE_NAME: &str = "Moved.SC2Bank";

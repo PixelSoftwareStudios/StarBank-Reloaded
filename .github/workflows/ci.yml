@@ -356,6 +356,14 @@ jobs:
           cargo nextest run --locked -p starbank-fs --lib
           --run-ignored only --no-tests fail --success-output immediate
           -E 'test(=windows::backup_pair_qualification::local_ntfs_default_backup_pair_process_death_preserves_artifacts_and_unique_retry)'
+      - name: Probe preopened Windows DACL actor with strict qualification
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        timeout-minutes: 3
+        run: >-
+          cargo nextest run --locked -p starbank-fs --lib
+          --run-ignored only --no-tests fail --success-output immediate
+          -E 'test(=windows::transaction_qualification::security_actor::local_ntfs_transactional_preopened_dacl_actor_preserves_or_refuses_change)'
 
   wasm:
     name: Pure Rust on wasm32
