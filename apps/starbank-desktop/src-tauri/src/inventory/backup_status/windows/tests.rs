@@ -52,15 +52,27 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 		Err(InventoryError::StaleBank)
 	));
 	let active = service.start_scan(ScanMode::Refresh).expect("active scan");
+	let current_generation = active.generation;
+	assert!(matches!(
+		service.recorded_backups(active.generation),
+		Err(InventoryError::StaleBank)
+	));
+	drop(active);
 	assert!(matches!(
 		service.recorded_backups(GENERATION),
 		Err(InventoryError::StaleBank)
 	));
-	drop(active);
+	assert!(
+		service
+			.recorded_backups(current_generation)
+			.expect("current status after releasing the scan lease")
+			.iter()
+			.any(|row| row.state == BackupPresence::Recorded)
+	);
 	fs::write(&sidecar, b"invalid metadata")?;
 	assert!(
 		service
-			.recorded_backups(GENERATION)
+			.recorded_backups(current_generation)
 			.expect("suspect status")
 			.iter()
 			.all(|row| row.state == BackupPresence::Unknown)
@@ -73,7 +85,7 @@ fn local_ntfs_bulk_status_ignores_managed_history_and_refuses_replaced_root()
 	fs::rename(displaced.join("Banks"), &parent)?;
 	assert!(
 		service
-			.recorded_backups(GENERATION)
+			.recorded_backups(current_generation)
 			.expect("retired-root status")
 			.iter()
 			.all(|row| row.state == BackupPresence::Unknown)
