@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { EditorActionResult } from "starbank-ui";
+import type { EditorActionResult, ManualSigningPrompt } from "starbank-ui";
 import type { EngineSigningContext } from "starbank-ui/engine/protocol";
-import type { ManualSigningPrompt } from "./manual-signing-sheet";
 import {
   checkExternalBankSignature,
   exportExternalSignedBank,

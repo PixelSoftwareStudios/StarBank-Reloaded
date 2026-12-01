@@ -13,6 +13,10 @@ export type {
   EditorTarget,
   EditorValueEdit,
 } from "./editor/index";
+export {
+  type ManualSigningPrompt,
+  ManualSigningSheet,
+} from "./editor/manual-signing-sheet";
 export type { BankBackupPresence } from "./inventory/inventory-browser";
 export {
   filterMaps,

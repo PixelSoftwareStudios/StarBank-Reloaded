@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { buttonClasses } from "starbank-ui/controls";
 import type {
   EngineSignatureStatus,
   EngineSigningContext,
-} from "starbank-ui/engine/protocol";
+} from "../engine/protocol";
+import { buttonClasses } from "../shared/control-styles";
 
 type CheckedSignature = Exclude<EngineSignatureStatus, "missing_context">;
 

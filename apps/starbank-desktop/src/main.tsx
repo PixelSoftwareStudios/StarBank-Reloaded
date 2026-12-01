@@ -8,9 +8,10 @@ import type {
   EditorMutationResult,
   EditorRow,
   EditorTarget,
+  ManualSigningPrompt,
   SettingsPlatformInfo,
 } from "starbank-ui";
-import { AppShell } from "starbank-ui";
+import { AppShell, ManualSigningSheet } from "starbank-ui";
 import { decodeBankFileXml } from "starbank-ui/bank-encoding";
 import { writeBankClipboard } from "starbank-ui/browser";
 import type {
@@ -44,10 +45,6 @@ import { BankClipboardDialog } from "./bank-clipboard-dialog";
 import { BankConflictDialog, type BankConflictPrompt } from "./bank-conflict";
 import { BatchBackupTools } from "./batch-backup-ui";
 import { resignExternalBank } from "./external-sign";
-import {
-  type ManualSigningPrompt,
-  ManualSigningSheet,
-} from "./manual-signing-sheet";
 import { OpenRequests, openRequestedBank } from "./open-requests";
 import { resignOpenBank } from "./resign-bank";
 import type {
