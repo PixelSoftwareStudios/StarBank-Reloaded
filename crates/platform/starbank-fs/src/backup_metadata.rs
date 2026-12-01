@@ -74,8 +74,11 @@ impl Metadata {
 		sidecar: &Path,
 		storage: &NativeStorage<'_>,
 	) -> Result<Self, NativeBackupError> {
-		serde_json::from_slice(storage.read_file(sidecar, MAX_METADATA_BYTES)?.bytes())
-			.map_err(|_| NativeBackupError::MetadataMismatch)
+		Self::from_bytes(storage.read_file(sidecar, MAX_METADATA_BYTES)?.bytes())
+	}
+
+	pub(super) fn from_bytes(bytes: &[u8]) -> Result<Self, NativeBackupError> {
+		serde_json::from_slice(bytes).map_err(|_| NativeBackupError::MetadataMismatch)
 	}
 
 	pub(super) fn scope(&self) -> Option<MetadataScope<'_>> {

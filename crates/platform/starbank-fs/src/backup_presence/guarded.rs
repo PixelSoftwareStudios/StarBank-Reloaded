@@ -1,6 +1,10 @@
 use std::{collections::BTreeMap, path::Path};
 
-use crate::{WindowsSourceReadGuard, backup_storage::NativeStorage};
+use crate::{
+	WindowsDefaultBackupDirectory, WindowsSourceReadGuard,
+	backup_metadata::{MAX_METADATA_BYTES, Metadata, source_scope},
+	backup_storage::NativeStorage,
+};
 
 use super::{
 	BackupPresence, BankSource, Folder, MAX_ENTRIES, MAX_SIDECARS, MAX_SOURCES, Scan, Stems,
@@ -27,11 +31,36 @@ struct HeldFolder<'a> {
 pub fn scan_guarded_adjacent_backup_presence(
 	sources: &[(&BankSource, &WindowsSourceReadGuard)],
 ) -> Vec<BackupPresence> {
-	scan_with_limits(sources, MAX_ENTRIES, MAX_SIDECARS)
+	scan_guarded_backup_presence(sources, None)
 }
 
+/// Observes adjacent and optional default-managed metadata under retained Windows grants.
+///
+/// All source/root authorities must be admitted by the caller. Each adjacent parent and
+/// the optional default directory is enumerated once, sharing the existing aggregate
+/// entry and sidecar budgets. Each sidecar is bounded by the metadata byte limit; no
+/// snapshot payload is opened. Results retain input order. A failed default grant's
+/// tentative positives are discarded while prior adjacent positives remain valid.
+#[must_use]
+pub fn scan_guarded_backup_presence(
+	sources: &[(&BankSource, &WindowsSourceReadGuard)],
+	default: Option<&WindowsDefaultBackupDirectory>,
+) -> Vec<BackupPresence> {
+	scan_all_with_limits(sources, default, MAX_ENTRIES, MAX_SIDECARS)
+}
+
+#[cfg(test)]
 fn scan_with_limits(
 	sources: &[(&BankSource, &WindowsSourceReadGuard)],
+	entries_left: usize,
+	sidecars_left: usize,
+) -> Vec<BackupPresence> {
+	scan_all_with_limits(sources, None, entries_left, sidecars_left)
+}
+
+fn scan_all_with_limits(
+	sources: &[(&BankSource, &WindowsSourceReadGuard)],
+	default: Option<&WindowsDefaultBackupDirectory>,
 	entries_left: usize,
 	sidecars_left: usize,
 ) -> Vec<BackupPresence> {
@@ -75,6 +104,7 @@ fn scan_with_limits(
 		if position != next {
 			continue;
 		}
+		scan.by_digest.insert(source_scope(source), position);
 		scan.sources.push(source);
 		scan.states.push(BackupPresence::NeverBackedUp);
 		let held = folders.entry(key).or_insert_with(|| HeldFolder {
@@ -88,7 +118,15 @@ fn scan_with_limits(
 		held.folder.adjacent.push(position);
 	}
 	let all_stems = Stems::from_positions(&scan.sources, 0..scan.sources.len());
-	for held in folders.into_values() {
+	for (key, held) in folders {
+		if default.is_some_and(|directory| {
+			let identity = directory.identity();
+			key == (identity.volume_serial(), identity.file_id())
+		}) {
+			// One default-directory enumeration covers both adjacent and managed
+			// records if a supplied source itself happens to live there.
+			continue;
+		}
 		let complete = scan.entries_left != 0
 			&& !held.ambiguous
 			&& match held.guard.adjacent_entries(held.source.path()) {
@@ -96,7 +134,12 @@ fn scan_with_limits(
 					held.path,
 					&held.folder,
 					&all_stems,
-					&NativeStorage::read_guarded_adjacent(held.source.path(), held.guard),
+					|entry| {
+						Metadata::read_at(
+							entry,
+							&NativeStorage::read_guarded_adjacent(held.source.path(), held.guard),
+						)
+					},
 					entries,
 				),
 				Err(_) => false,
@@ -107,6 +150,9 @@ fn scan_with_limits(
 			}
 		}
 	}
+	if let Some(directory) = default {
+		inspect_default(&mut scan, &all_stems, directory);
+	}
 	positions
 		.into_iter()
 		.map(|position| position.map_or(BackupPresence::Unknown, |index| scan.states[index]))
@@ -115,3 +161,45 @@ fn scan_with_limits(
 
 #[cfg(test)]
 mod tests;
+
+fn inspect_default(
+	scan: &mut Scan<'_>,
+	stems: &Stems<'_>,
+	directory: &WindowsDefaultBackupDirectory,
+) {
+	let before = scan.states.clone();
+	let folder = Folder {
+		managed: Some(super::BackupPresenceDirectory::Default(directory.path())),
+		adjacent: Vec::new(),
+	};
+	let complete = scan.entries_left != 0
+		&& directory.validate().is_ok()
+		&& match directory.entries() {
+			Ok(entries) => scan.inspect_entries(
+				directory.path(),
+				&folder,
+				stems,
+				|entry| {
+					let leaf = entry
+						.file_name()
+						.ok_or(crate::NativeBackupError::MetadataMismatch)?;
+					let snapshot = directory.read_snapshot(leaf, MAX_METADATA_BYTES)?;
+					Metadata::from_bytes(snapshot.bytes())
+				},
+				entries.map(|entry| entry.map(|leaf| directory.path().join(leaf))),
+			),
+			Err(_) => false,
+		};
+	// This validation is independent of enumeration/read success. Failed bindings must
+	// not leak tentative positives from a directory no longer authorized by its name.
+	let valid = directory.validate().is_ok();
+	if !complete || !valid {
+		scan.states = before;
+		scan.states
+			.iter_mut()
+			.for_each(BackupPresence::mark_unknown);
+	}
+}
+
+#[cfg(test)]
+mod default_tests;

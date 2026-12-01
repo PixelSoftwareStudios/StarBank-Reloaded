@@ -22,7 +22,7 @@ const MAX_SIDECARS: usize = 8_192;
 #[cfg(windows)]
 mod guarded;
 #[cfg(windows)]
-pub use guarded::scan_guarded_adjacent_backup_presence;
+pub use guarded::{scan_guarded_adjacent_backup_presence, scan_guarded_backup_presence};
 
 /// Observed history from metadata alone. Payload integrity is a separate check.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -179,7 +179,7 @@ impl Scan<'_> {
 					path,
 					folder,
 					all_stems,
-					&NativeStorage::new(None),
+					|entry| Metadata::read_at(entry, &NativeStorage::new(None)),
 					entries,
 				),
 				Err(error) => missing_default(folder, &error),
@@ -203,7 +203,7 @@ impl Scan<'_> {
 			path,
 			folder,
 			all_stems,
-			&NativeStorage::new(Some(grant)),
+			|entry| Metadata::read_at(entry, &NativeStorage::new(Some(grant))),
 			entries,
 		) && grant.validate().is_ok()
 	}
@@ -213,7 +213,7 @@ impl Scan<'_> {
 		path: &Path,
 		folder: &Folder<'_>,
 		all_stems: &Stems<'_>,
-		storage: &NativeStorage<'_>,
+		mut read_metadata: impl FnMut(&Path) -> Result<Metadata, crate::NativeBackupError>,
 		entries: impl Iterator<Item = Result<PathBuf, StorageError>>,
 	) -> bool {
 		let local_stems;
@@ -259,7 +259,7 @@ impl Scan<'_> {
 				continue;
 			}
 			self.sidecars_left -= 1;
-			if let Ok(metadata) = Metadata::read_at(&entry, storage) {
+			if let Ok(metadata) = read_metadata(&entry) {
 				let target = match metadata.scope() {
 					Some(MetadataScope::Adjacent(name)) => {
 						let candidate = path.join(name);
