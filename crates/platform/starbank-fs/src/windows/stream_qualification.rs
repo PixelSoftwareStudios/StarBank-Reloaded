@@ -27,6 +27,7 @@ use super::{
 };
 
 mod records;
+pub(in crate::windows) use records::Stream;
 
 const BANK_NAME: &str = "StreamFixture.SC2Bank";
 const DEFAULT_STREAM: &str = "::$DATA";
@@ -155,13 +156,13 @@ fn assert_streams(file: &File, expected: &[(&str, usize)]) -> io::Result<()> {
 	Ok(())
 }
 
-fn query_streams(file: &File) -> io::Result<Vec<records::Stream>> {
+pub(in crate::windows) fn query_streams(file: &File) -> io::Result<Vec<Stream>> {
 	let mut buffer = Buffer([0; records::MAX_BUFFER_BYTES]);
 	let mut completion = IO_STATUS_BLOCK::default();
 	completion.Anonymous.Status = STATUS_PENDING;
-	// SAFETY: all callers pass the live controlled fixture file opened by
-	// DirectoryScope::open_file. The cap-primitives Windows open uses SYNCHRONIZE and
-	// FILE_SYNCHRONOUS_IO_NONALERT. The status block and aligned initialized byte
+	// SAFETY: callers pass a live synchronous fixture handle. The cap-primitives
+	// Windows open uses SYNCHRONIZE and FILE_SYNCHRONOUS_IO_NONALERT. The status
+	// block and aligned initialized byte
 	// buffer are writable for the full call. No variable-length structure is cast.
 	let status = unsafe {
 		NtQueryInformationFile(

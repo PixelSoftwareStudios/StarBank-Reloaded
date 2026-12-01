@@ -12,9 +12,9 @@ pub(super) const STREAM_SIZE_OFFSET: usize = 8;
 pub(super) const NAME_OFFSET: usize = 24;
 
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct Stream {
-	pub(super) name: Vec<u16>,
-	pub(super) size: u64,
+pub(in crate::windows) struct Stream {
+	pub(in crate::windows) name: Vec<u16>,
+	pub(in crate::windows) size: u64,
 }
 
 pub(super) fn parse(mut written: &[u8]) -> io::Result<Vec<Stream>> {

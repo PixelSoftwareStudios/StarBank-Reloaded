@@ -27,6 +27,7 @@ use super::{
 use crate::{FileSnapshot, Fingerprint, StorageError};
 
 mod handle;
+mod metadata;
 mod postcommit;
 
 const BANK_NAME: &str = "Transactional É.SC2Bank";
